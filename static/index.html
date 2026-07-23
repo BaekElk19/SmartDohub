@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>SmartDohub</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div>
+      <h1>SmartDohub</h1>
+      <p>抖音博主选题研究本地台账</p>
+    </div>
+    <button id="refreshBtn" class="ghost">刷新本地博主</button>
+  </header>
+
+  <main class="layout">
+    <section class="panel collect-panel">
+      <h2>采集博主 Metadata</h2>
+      <form id="collectForm">
+        <label for="authorInput">博主名片分享链接 / 用户页 URL</label>
+        <textarea id="authorInput" rows="4" placeholder="粘贴：长按复制此条消息... https://v.douyin.com/..."></textarea>
+        <div class="form-row">
+          <label for="limitInput">最近条数</label>
+          <input id="limitInput" type="number" min="1" max="100" value="30" />
+          <button type="submit">拉取 Metadata</button>
+        </div>
+      </form>
+      <div id="status" class="status"></div>
+    </section>
+
+    <section class="panel">
+      <div class="section-head">
+        <h2>本地博主</h2>
+        <span id="authorCount">0</span>
+      </div>
+      <div id="authors" class="author-list"></div>
+    </section>
+
+    <section class="panel videos-panel">
+      <div class="section-head">
+        <div>
+          <h2 id="selectedTitle">视频列表</h2>
+          <p id="selectedMeta">选择一个本地博主查看视频。</p>
+        </div>
+      </div>
+      <div id="videos" class="video-list empty">暂无数据</div>
+    </section>
+  </main>
+
+  <script src="/app.js"></script>
+</body>
+</html>
+

@@ -1,0 +1,28 @@
+# deps / build
+node_modules/
+dist/
+.venv/
+**/__pycache__/
+*.pyc
+.tmp/
+logs/
+_private_archive/
+
+# runtime user data (repo-local)
+data/*
+!data/.gitkeep
+
+# user draft scripts (runtime content factory)
+scripts/*
+!scripts/.gitkeep
+
+# secrets & local state
+.env
+**/.env
+.cheat-state.json
+*.log
+.codex-server.*.log
+
+# editors / OS
+.DS_Store
+Thumbs.db
