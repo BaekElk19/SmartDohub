@@ -2,7 +2,7 @@
 current_phase: 8
 last_completed_phase: 8
 last_version: "1.0.0"
-last_commit: ""
+last_commit: "2aac7e4"
 skipped_smokes: ["L1 LLM end-to-end score (optional)", "full git worktree clean -xdf cold clone"]
 open_risks: ["Douyin collect UI still large in App.tsx (pages extracted for other surfaces)", "CONTENT_PROFILES remains code-defined; templates/profiles is contract stub"]
 next_action: "user review; optional push to remote when ready"
@@ -37,3 +37,4 @@ api_contract_note: ""
 - UI: `src/features/*` + `src/pages/*`
 - Templates: `templates/prompts`, `templates/rubrics`
 - Runtime: `data/` (ignored)
+
