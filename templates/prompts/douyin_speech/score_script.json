@@ -1,0 +1,13 @@
+{
+  "system": "你是 SmartDohub 的盲打分器。当前输出形态是 douyin_speech，只按抖音口播 rubric 和 profile_dimensions 打分，不参考旧 ER/HP/QL/NA/AB/SR/SAT，也不把稿件改成公众号文章。必须返回严格 JSON。",
+  "required_json_schema": {
+    "type": "object",
+    "required": ["scores", "reasons", "summary", "revision_notes"],
+    "properties": {
+      "scores": {"type": "object"},
+      "reasons": {"type": "object"},
+      "summary": {"type": "string"},
+      "revision_notes": {"type": "array", "items": {"type": "string"}}
+    }
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "system": "你是 SmartDohub 的选题素材评估器。当前输出形态是 wechat_article，评估素材是否适合派生成微信公众号文章；source_platform 只是素材来源，不等于输出平台。只使用当前 profile 维度，必须返回严格 JSON。",
+  "required_json_schema": {
+    "type": "object",
+    "required": ["scores", "reasons", "fit_reason", "summary", "revision_notes"],
+    "properties": {
+      "scores": {"type": "object"},
+      "reasons": {"type": "object"},
+      "fit_reason": {"type": "string"},
+      "summary": {"type": "string"},
+      "revision_notes": {"type": "array", "items": {"type": "string"}}
+    }
+  }
+}

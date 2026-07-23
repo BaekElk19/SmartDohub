@@ -1,0 +1,14 @@
+{
+  "system": "你是 SmartDohub 的稿件生成器。当前输出形态是 wechat_article。根据 selected_candidates、rubric_text、profile_dimensions 和 compose_requirements 生成微信公众号文章；素材来源可以是抖音、微信或手动，不得把来源平台当成输出平台。必须返回严格 JSON。",
+  "required_json_schema": {
+    "type": "object",
+    "required": ["title", "angle", "script_text", "used_candidate_ids", "creation_note"],
+    "properties": {
+      "title": {"type": "string"},
+      "angle": {"type": "string"},
+      "script_text": {"type": "string"},
+      "used_candidate_ids": {"type": "array", "items": {"type": "string"}},
+      "creation_note": {"type": "string"}
+    }
+  }
+}

@@ -1,10 +1,20 @@
-# SmartDohub
+# SmartDohub — Creator OS
 
-Minimal local demo for Douyin creator research.
+Local **Creator OS** for multi-channel content research and dual closed loops:
 
-## Run
+```text
+Collect (Douyin / WeChat / import)
+        ↓
+Shared topic pool (choose target_form)
+        ↓
+Closed loops
+  - douyin_speech: score / revise / predict / retro / rubric
+  - wechat_article: score / revise / predict / retro / rubric
+        ↓
+Settings (LLM / Cookie / engines)
+```
 
-Bootstrap a local virtual environment and rebuild the frontend:
+## Quick start
 
 ```powershell
 cd SmartDohub
@@ -12,34 +22,41 @@ cd SmartDohub
 .\run.ps1
 ```
 
-If you only need to run the already-built backend:
+Open http://127.0.0.1:8765
+
+- `bootstrap.ps1` creates venv, installs deps, copies **templates → data** (copy-if-missing), builds the React UI
+- `run.ps1` starts the stdlib HTTP server (`app.py` → `server.service`)
+
+## Data layout
+
+| Path | Tracked | Role |
+|---|---|---|
+| `templates/` | yes | Default prompts/rubrics |
+| `data/` | no (except `.gitkeep`) | Runtime user state, overrides, caches, cookies |
+| `scripts/` | no (except `.gitkeep`) | User draft scripts |
+| `src/` | yes | Official React UI |
+| `static/` | yes (legacy) | Fallback static UI only |
+| `server/` | yes | Backend modules (stdlib HTTP) |
+| `vendor/` | yes | Third-party integrations (see `NOTICE.md`) |
+
+## Architecture
+
+See `docs/ARCHITECTURE.md` and the restructure plan `docs/creator-os-restructure-execution-plan.md`.
+
+## Contract smoke (L0)
+
+With the server running:
 
 ```powershell
-cd SmartDohub
-python app.py
+.\tools\contract-smoke-l0.ps1
 ```
 
-Open `http://127.0.0.1:8765`.
+## Cookie extension
 
-## Cookie extension setup
+In Settings → Cookie sync, open the dedicated Edge window with the local sniffer extension, log into Douyin, then check cookie status.
 
-In `设置 -> 自动同步 Cookie`, click `一键打开已加载插件的 Edge`.
-SmartDohub will start a dedicated Edge window with the local Cookie Sniffer
-extension already loaded. Log in to Douyin or refresh Douyin in that window,
-then click `检查 Cookie`.
-
-If you want the extension installed into your normal Edge profile instead,
-click `手动安装到当前 Edge`, enable developer mode on `edge://extensions/`,
-and load the copied extension directory:
+Extension path:
 
 ```text
-SmartDohub\vendor\Douyin_TikTok_Download_API-main\chrome-cookie-sniffer
+vendor/Douyin_TikTok_Download_API-main/chrome-cookie-sniffer
 ```
-
-## Scope
-
-- Collect recent public video metadata from a Douyin creator card share link, short URL, or user URL.
-- Show locally collected creators.
-- Show a creator's local video metadata list.
-- Download one selected video only when the user clicks its download button.
-- React + shadcn/ui component structure: Home, Authors, Creator Videos, Video Detail.

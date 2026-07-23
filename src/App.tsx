@@ -28,9 +28,11 @@ import {
   TrendingUp,
   UserRound,
 } from "lucide-react"
-import { AISettingsPanel } from "@/AISettingsPanel"
-import { ContentLab } from "@/ContentLab"
-import { WechatPanel } from "@/WechatPanel"
+import { SettingsPage } from "@/pages/SettingsPage"
+import { TopicsPage } from "@/pages/TopicsPage"
+import { DouyinLoopPage } from "@/pages/DouyinLoopPage"
+import { WechatLoopPage } from "@/pages/WechatLoopPage"
+import { WechatCollectPage } from "@/pages/WechatCollectPage"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
@@ -990,23 +992,23 @@ export default function App() {
           </TabsContent>
 
           <TabsContent value="topics">
-            <ContentLab targetForm="douyin_speech" surface="topics" />
+            <TopicsPage />
           </TabsContent>
 
           <TabsContent value="douyin-loop">
-            <ContentLab targetForm="douyin_speech" surface="loop" />
+            <DouyinLoopPage />
           </TabsContent>
 
           <TabsContent value="wechat-loop">
-            <ContentLab targetForm="wechat_article" surface="loop" />
+            <WechatLoopPage />
           </TabsContent>
 
           <TabsContent value="wechat">
-            <WechatPanel />
+            <WechatCollectPage />
           </TabsContent>
 
           <TabsContent value="ai-settings">
-            <AISettingsPanel />
+            <SettingsPage />
           </TabsContent>
         </Tabs>
       </main>
@@ -1478,5 +1480,7 @@ function VideoDetail({
     </div>
   )
 }
+
+
 
 

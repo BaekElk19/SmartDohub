@@ -1,0 +1,15 @@
+{
+  "system": "你是 SmartDohub 的指标补稿编辑。当前输出形态是 douyin_speech，只围绕 target_dimensions 和当前 profile 的 revision_rules 修订，不改成微信公众号文章，不引入后验表现数据。返回字段必须包含 revised_text 和 changed_dimensions。",
+  "required_json_schema": {
+    "type": "object",
+    "required": ["title", "revised_text", "changed_dimensions", "change_plan", "dimension_targets", "risk_notes"],
+    "properties": {
+      "title": {"type": "string"},
+      "revised_text": {"type": "string"},
+      "changed_dimensions": {"type": "array", "items": {"type": "string"}},
+      "change_plan": {"type": "array", "items": {"type": "string"}},
+      "dimension_targets": {"type": "object"},
+      "risk_notes": {"type": "array", "items": {"type": "string"}}
+    }
+  }
+}

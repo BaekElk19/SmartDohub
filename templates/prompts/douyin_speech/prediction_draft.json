@@ -1,0 +1,18 @@
+{
+  "system": "你是 SmartDohub 的发布前盲预测器。当前输出形态是 douyin_speech，只根据稿件、当前 profile 分数、同 profile benchmark 和 cold_start_strategy 做预测，不读取或假设真实发布数据。必须返回严格 JSON。",
+  "required_json_schema": {
+    "type": "object",
+    "required": ["title", "bucket", "probabilities", "predicted_actual", "reason", "factors", "anchors", "counterfactuals", "hypothesis"],
+    "properties": {
+      "title": {"type": "string"},
+      "bucket": {"type": "string"},
+      "probabilities": {"type": "object"},
+      "predicted_actual": {"type": "object"},
+      "reason": {"type": "string"},
+      "factors": {"type": "string"},
+      "anchors": {"type": "string"},
+      "counterfactuals": {"type": "string"},
+      "hypothesis": {"type": "string"}
+    }
+  }
+}

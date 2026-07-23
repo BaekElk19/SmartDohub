@@ -1,0 +1,4 @@
+{
+  "profiles": ["douyin_speech", "wechat_article"],
+  "note": "Full profile dimension definitions currently ship in server.profiles.CONTENT_PROFILES; this file documents the dual-profile product contract."
+}
