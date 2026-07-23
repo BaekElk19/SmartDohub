@@ -20,7 +20,7 @@ function Assert-HttpStatus {
 
 Invoke-RestMethod "$base/api/cheat/profiles" | Out-Null
 Assert-HttpStatus -Call {
-  Invoke-RestMethod -Method Post "$base/api/cheat/ai-score" -Body (@{ text = "测试稿" } | ConvertTo-Json) -ContentType "application/json"
+  Invoke-RestMethod -Method Post "$base/api/cheat/ai-score" -Body (@{ text = "draft" } | ConvertTo-Json) -ContentType "application/json"
 }
 Assert-HttpStatus -Call {
   Invoke-RestMethod -Method Post "$base/api/cheat/ai-score" -Body (@{ target_form = "not_a_profile"; script_path = "scripts/__missing__.md" } | ConvertTo-Json) -ContentType "application/json"
@@ -28,7 +28,7 @@ Assert-HttpStatus -Call {
 try {
   Invoke-RestMethod -Method Post "$base/api/cheat/ai-score" -Body (@{ target_form = "douyin_speech"; script_path = "scripts/__contract_missing__.md" } | ConvertTo-Json) -ContentType "application/json"
 } catch {
-  if ("$_" -match "MISSING_TARGET_FORM|必须显式传入 target_form") { throw "legit form treated as missing" }
+  if ("$_" -match "MISSING_TARGET_FORM") { throw "legit form treated as missing" }
 }
 foreach ($path in @("/api/cheat/ai-revision", "/api/cheat/ai-prediction", "/api/cheat/retro")) {
   $url = "$base$path"
