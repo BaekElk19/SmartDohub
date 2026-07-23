@@ -1,6 +1,6 @@
 {
   "name": "smart-dohub",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -29,3 +29,4 @@
     "vite": "^5.4.11"
   }
 }
+
