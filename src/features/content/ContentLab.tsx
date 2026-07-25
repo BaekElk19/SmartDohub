@@ -23,8 +23,10 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
+import { StatusNotice } from "@/components/ui/status-notice"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Textarea } from "@/components/ui/textarea"
+import { friendlyError, messageTone } from "@/lib/errors"
 
 type CheatScript = {
   path: string
@@ -259,7 +261,7 @@ async function cheatApi<T>(path: string, init?: RequestInit): Promise<T> {
   })
   const data = await response.json().catch(() => ({}))
   if (!response.ok || data.error) {
-    throw new Error(data.error || `HTTP ${response.status}`)
+    throw new Error(friendlyError(data.error || `HTTP ${response.status}`, "内容工作台请求没有完成"))
   }
   return data as T
 }
@@ -312,6 +314,21 @@ function formatMetricPercent(value?: number | null) {
 function formatCandidateCategory(value?: string) {
   if (!value) return ""
   return candidateCategoryLabels[value] || value
+}
+
+function formatSystemState(value?: string | number | null) {
+  const text = String(value ?? "-")
+  const labels: Record<string, string> = {
+    "cold-start": "初始校准",
+    calibrated: "已校准",
+    imported: "已导入",
+    ready: "已就绪",
+    pending: "待处理",
+    high: "高",
+    medium: "中",
+    low: "低",
+  }
+  return labels[text.toLowerCase()] || text.replace(/_/g, " ")
 }
 
 function fallbackProfile(targetForm: "douyin_speech" | "wechat_article"): ContentProfile {
@@ -761,7 +778,7 @@ export function ContentLab({ targetForm = "douyin_speech", surface = "full" }: {
 
   function openAiModelPicker(title: string, description: string, run: (selection: LlmRunSelection) => void) {
     if (!llmProfiles.length) {
-      setMessage("请先在 AI设置里添加模型预设。")
+      setMessage("请先在 AI 设置里添加模型预设。")
       if (typeof window !== "undefined") {
         window.location.hash = "ai-settings"
       }
@@ -1151,7 +1168,7 @@ export function ContentLab({ targetForm = "douyin_speech", surface = "full" }: {
         .filter(Boolean)
         .join("\n\n")
       setCandidateScoreNotes(notes)
-      setMessage(`AI 已给出选题打分建议：${candidate.id}，模型 ${result.llm?.model || "unknown"}，composite ${result.composite}。确认后点“保存打分”。`)
+      setMessage(`AI 已给出选题打分建议：${candidate.title}，综合分 ${result.composite}。确认后点“保存打分”。`)
     } catch (error) {
       setMessage(error instanceof Error ? error.message : String(error))
     } finally {
@@ -1173,7 +1190,7 @@ export function ContentLab({ targetForm = "douyin_speech", surface = "full" }: {
       })
       await loadDashboard()
       setScoringCandidateId("")
-      setMessage(`选题打分已保存：${candidate.id}，${activeProfile.label} composite ${result.composite}。`)
+      setMessage(`选题打分已保存：${candidate.title}，${activeProfile.label}综合分 ${result.composite}。`)
     } catch (error) {
       setMessage(error instanceof Error ? error.message : String(error))
     } finally {
@@ -1375,7 +1392,7 @@ export function ContentLab({ targetForm = "douyin_speech", surface = "full" }: {
             }
           : current,
       )
-      setMessage(`AI 已给最终稿打分。模型：${result.llm?.model || "unknown"}，composite ${result.composite}。`)
+      setMessage(`AI 已给最终稿打分，综合分 ${result.composite}。`)
     } catch (error) {
       setMessage(error instanceof Error ? error.message : String(error))
     } finally {
@@ -1472,6 +1489,39 @@ export function ContentLab({ targetForm = "douyin_speech", surface = "full" }: {
   }, [surface, targetForm, tab, topicTargetForm])
 
   useEffect(() => {
+    if (!pendingAiRun && !scriptPreview) return
+    const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    const activeDialog = document.querySelector<HTMLElement>('[role="dialog"][aria-modal="true"]')
+    activeDialog?.querySelector<HTMLElement>('button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])')?.focus()
+    const handleDialogKeys = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setPendingAiRun(null)
+        setScriptPreview(null)
+        return
+      }
+      if (event.key !== "Tab") return
+      const dialog = document.querySelector<HTMLElement>('[role="dialog"][aria-modal="true"]')
+      if (!dialog) return
+      const focusable = Array.from(dialog.querySelectorAll<HTMLElement>('button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'))
+      if (!focusable.length) return
+      const first = focusable[0]
+      const last = focusable[focusable.length - 1]
+      if (event.shiftKey && (document.activeElement === first || !dialog.contains(document.activeElement))) {
+        event.preventDefault()
+        last.focus()
+      } else if (!event.shiftKey && (document.activeElement === last || !dialog.contains(document.activeElement))) {
+        event.preventDefault()
+        first.focus()
+      }
+    }
+    window.addEventListener("keydown", handleDialogKeys)
+    return () => {
+      window.removeEventListener("keydown", handleDialogKeys)
+      previousFocus?.focus()
+    }
+  }, [pendingAiRun, scriptPreview])
+
+  useEffect(() => {
     if (!revisionParagraphBlocks.length) {
       if (selectedRevisionParagraph !== 0) setSelectedRevisionParagraph(0)
       return
@@ -1486,10 +1536,6 @@ export function ContentLab({ targetForm = "douyin_speech", surface = "full" }: {
   const metrics = profileMetrics ? { ...baseMetrics, ...profileMetrics } : baseMetrics
   const historicalSampleCount = historicalPredictionCount
   const isTopicPoolSurface = surface === "topics"
-  const pageTitle = isTopicPoolSurface ? "统一选题池" : "内容校准工作台"
-  const pageDescription = isTopicPoolSurface
-    ? "把文章链接、灵感或角度放进统一选题池；后续可打分，再从几篇素材里综合出一篇新稿。"
-    : `当前阶段：${metrics?.mode || "读取中"}。按“选题 → 最终稿与发布前预测 → 发布后复盘”走完一篇，再升级评分标准。`
   const refreshLabel = isTopicPoolSurface ? "刷新选题池" : "刷新闭环"
   const primaryAction = pendingRetros.length
     ? {
@@ -1503,7 +1549,7 @@ export function ContentLab({ targetForm = "douyin_speech", surface = "full" }: {
       ? {
           eyebrow: "现在该做",
           title: "完成发布前预测",
-          detail: `${profileScripts[0].name} 已是最终稿，发布前先把分数、判断和概率保存下来。`,
+          detail: `${profileScripts[0].title || profileScripts[0].name} 已是最终稿，发布前先把分数、判断和概率保存下来。`,
           button: "去最终稿与预测",
           target: "prediction",
         }
@@ -1525,28 +1571,32 @@ export function ContentLab({ targetForm = "douyin_speech", surface = "full" }: {
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-col gap-3 xl:flex-row xl:items-start xl:justify-between">
-        <div>
-          <div className="flex items-center gap-2">
-            <Target className="h-5 w-5" />
-            <h2 className="text-xl font-semibold">{pageTitle}</h2>
-          </div>
-          <p className="mt-1 max-w-3xl text-sm text-muted-foreground">{pageDescription}</p>
-        </div>
+      <div className="flex justify-end">
         <Button variant="outline" onClick={() => loadDashboard()} disabled={busy === "load"} className="gap-2">
           {busy === "load" ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
           {refreshLabel}
         </Button>
       </div>
 
-      {message ? <div className="rounded-md border bg-card px-4 py-3 text-sm text-muted-foreground">{message}</div> : null}
+      {message ? (
+        <StatusNotice
+          message={message}
+          tone={messageTone(message)}
+          onDismiss={() => setMessage("")}
+          action={messageTone(message) === "error" ? (
+            <Button variant="outline" size="sm" onClick={() => loadDashboard().catch((error) => setMessage(error instanceof Error ? error.message : String(error)))}>
+              重新加载
+            </Button>
+          ) : undefined}
+        />
+      ) : null}
 
       {pendingAiRun ? (
-        <div className="fixed inset-0 z-50 grid place-items-center bg-black/45 p-4">
-          <div className="w-full max-w-lg rounded-md border bg-background p-5 shadow-xl">
+        <div className="fixed inset-0 z-50 grid place-items-center bg-black/45 p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) setPendingAiRun(null) }}>
+          <div role="dialog" aria-modal="true" aria-labelledby="ai-model-picker-title" className="w-full max-w-lg rounded-md border bg-background p-5 shadow-xl">
             <div className="flex items-start justify-between gap-3">
               <div>
-                <div className="text-lg font-semibold">{pendingAiRun.title}</div>
+                <h2 id="ai-model-picker-title" className="text-lg font-semibold">{pendingAiRun.title}</h2>
                 <div className="mt-1 text-sm text-muted-foreground">{pendingAiRun.description}</div>
               </div>
               <Button variant="outline" size="sm" onClick={() => setPendingAiRun(null)}>
@@ -1569,16 +1619,14 @@ export function ContentLab({ targetForm = "douyin_speech", surface = "full" }: {
                   <span className="flex flex-wrap items-center gap-2">
                     <span className="font-medium">{profile.name || profile.model || profile.id}</span>
                     {profile.id === defaultLlmProfileId ? <Badge variant="secondary">默认</Badge> : null}
-                    <Badge variant={profile.configured ? "outline" : "secondary"}>{profile.configured ? "可用" : "缺 key"}</Badge>
+                    <Badge variant={profile.configured ? "outline" : "secondary"}>{profile.configured ? "可用" : "缺少密钥"}</Badge>
                   </span>
-                  <span className="break-all font-mono text-xs text-muted-foreground">
-                    {profile.model || "未填写模型"} @ {profile.base_url || "未填写 Base URL"}
-                  </span>
+                  <span className="break-all text-xs text-muted-foreground">{profile.model || "尚未填写模型名称"}</span>
                 </button>
               ))}
             </div>
             <div className="mt-4 flex items-center justify-between gap-2 text-xs text-muted-foreground">
-              <span>这里只选择模型预设；URL 和 key 在 AI设置里维护。</span>
+              <span>这里只选择模型预设；接口地址和密钥在 AI 设置里维护。</span>
               <Button
                 variant="outline"
                 size="sm"
@@ -1597,12 +1645,11 @@ export function ContentLab({ targetForm = "douyin_speech", surface = "full" }: {
       ) : null}
 
       {scriptPreview ? (
-        <div className="fixed inset-0 z-50 grid place-items-center bg-black/45 p-4">
-          <div className="flex max-h-[88vh] w-full max-w-4xl flex-col rounded-md border bg-background shadow-xl">
+        <div className="fixed inset-0 z-50 grid place-items-center bg-black/45 p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) setScriptPreview(null) }}>
+          <div role="dialog" aria-modal="true" aria-labelledby="script-preview-title" className="flex max-h-[88vh] w-full max-w-4xl flex-col rounded-md border bg-background shadow-xl">
             <div className="flex flex-col gap-3 border-b p-5 md:flex-row md:items-start md:justify-between">
               <div className="min-w-0">
-                <div className="truncate text-lg font-semibold">{scriptPreview.title}</div>
-                <div className="mt-1 break-all font-mono text-xs text-muted-foreground">{scriptPreview.path}</div>
+                <h2 id="script-preview-title" className="truncate text-lg font-semibold">{scriptPreview.title}</h2>
                 <div className="mt-2 flex flex-wrap gap-2">
                   <Badge variant="outline">{scriptPreview.char_count} 字</Badge>
                   <Badge variant="outline">{formatDate(scriptPreview.updated_at)}</Badge>
@@ -1619,53 +1666,52 @@ export function ContentLab({ targetForm = "douyin_speech", surface = "full" }: {
         </div>
       ) : null}
 
-      {metrics && !isTopicPoolSurface ? (
-        <div className="grid gap-5 xl:grid-cols-[minmax(420px,1fr)_1.25fr]">
-          <Card className="border-primary/20">
-            <CardContent className="grid gap-4 p-5 md:grid-cols-[1fr_auto] md:items-center">
-              <div>
-                <div className="text-xs font-medium uppercase text-muted-foreground">{primaryAction.eyebrow}</div>
-                <div className="mt-2 text-2xl font-semibold">{primaryAction.title}</div>
-                <div className="mt-2 max-w-xl text-sm text-muted-foreground">{primaryAction.detail}</div>
-              </div>
-              <Button onClick={() => setTab(primaryAction.target as ContentLabTab)} className="gap-2">
-                {primaryAction.button}
-                <ArrowRight className="h-4 w-4" />
-              </Button>
-            </CardContent>
-          </Card>
-
-          <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-5">
-            <LabMetric icon={<Gauge className="h-4 w-4" />} label="阶段" value={metrics.mode} detail={metrics.confidence} />
-            <LabMetric icon={<BarChart3 className="h-4 w-4" />} label="校准样本" value={`${metrics.calibration_samples}/5`} detail={`历史 ${metrics.historical_sample_count}`} />
-            <LabMetric icon={<ScrollText className="h-4 w-4" />} label="发布前预测" value={realPredictionCount} detail={`待复盘 ${pendingRetros.length}`} />
-            <LabMetric icon={<Flame className="h-4 w-4" />} label="历史样本" value={historicalSampleCount} detail="手动确认快照" />
-            <LabMetric icon={<PenLine className="h-4 w-4" />} label="最终稿" value={profileScripts.length} detail={metrics.benchmark_status} />
-          </div>
-        </div>
-      ) : null}
-
       <Tabs value={tab} onValueChange={(value) => setTab(value as ContentLabTab)} className="space-y-5">
         {isTopicPoolSurface ? null : (
-          <TabsList className="grid w-full grid-cols-2 md:grid-cols-4 xl:max-w-[960px] xl:grid-cols-4">
-            <TabsTrigger value="today" className="gap-2">
+          <div className="overflow-x-auto border-b">
+          <TabsList className="h-auto w-max justify-start gap-3 rounded-none bg-transparent p-0 sm:gap-5">
+            <TabsTrigger value="today" className="gap-2 rounded-none border-b border-transparent px-1 pb-3 pt-1 shadow-none data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:shadow-none">
               <Gauge className="h-3.5 w-3.5" />
               首页
             </TabsTrigger>
-            <TabsTrigger value="prediction" className="gap-2">
+            <TabsTrigger value="prediction" className="gap-2 rounded-none border-b border-transparent px-1 pb-3 pt-1 shadow-none data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:shadow-none">
               <Target className="h-3.5 w-3.5" />
-              2 最终稿
+              <span className="sm:hidden">预测</span><span className="hidden sm:inline">最终稿与预测</span>
             </TabsTrigger>
-            <TabsTrigger value="retro" className="gap-2">
+            <TabsTrigger value="retro" className="gap-2 rounded-none border-b border-transparent px-1 pb-3 pt-1 shadow-none data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:shadow-none">
               <CheckCircle2 className="h-3.5 w-3.5" />
-              3 复盘
+              复盘
             </TabsTrigger>
-            <TabsTrigger value="rubric" className="gap-2">
+            <TabsTrigger value="rubric" className="gap-2 rounded-none border-b border-transparent px-1 pb-3 pt-1 shadow-none data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:shadow-none">
               <BarChart3 className="h-3.5 w-3.5" />
-              评分标准
+              <span className="sm:hidden">标准</span><span className="hidden sm:inline">评分标准</span>
             </TabsTrigger>
           </TabsList>
+          </div>
         )}
+
+        {metrics && !isTopicPoolSurface ? (
+            <Card className="border-primary/20">
+              <CardContent className="grid gap-5 p-5 xl:grid-cols-[minmax(360px,1fr)_1.4fr] xl:items-center">
+                <div>
+                  <div className="text-xs font-medium uppercase text-muted-foreground">{primaryAction.eyebrow}</div>
+                  <div className="mt-2 text-2xl font-semibold">{primaryAction.title}</div>
+                  <div className="mt-2 max-w-xl text-sm text-muted-foreground">{primaryAction.detail}</div>
+                  <Button onClick={() => setTab(primaryAction.target as ContentLabTab)} className="mt-4 gap-2">
+                    {primaryAction.button}
+                    <ArrowRight className="h-4 w-4" />
+                  </Button>
+                </div>
+                <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-md bg-border md:grid-cols-5">
+                  <SummaryMetric label="阶段" value={formatSystemState(metrics.mode)} detail={`可信度 ${formatSystemState(metrics.confidence)}`} />
+                  <SummaryMetric label="校准样本" value={`${metrics.calibration_samples}/5`} detail={`历史 ${metrics.historical_sample_count}`} />
+                  <SummaryMetric label="发布前预测" value={realPredictionCount} detail={`待复盘 ${pendingRetros.length}`} />
+                  <SummaryMetric label="历史样本" value={historicalSampleCount} detail="已确认" />
+                  <SummaryMetric label="最终稿" value={profileScripts.length} detail={formatSystemState(metrics.benchmark_status)} />
+                </dl>
+              </CardContent>
+            </Card>
+        ) : null}
 
         <TabsContent value="today">
           <div className="grid gap-5 xl:grid-cols-[1fr_420px]">
@@ -1676,15 +1722,15 @@ export function ContentLab({ targetForm = "douyin_speech", surface = "full" }: {
               </CardHeader>
               <CardContent className="space-y-3">
                 <WorkflowStep
-                  index="2"
+                  index="1"
                   title="准备最终稿并打分"
-                  detail={`最终稿会进入 scripts/；当前 ${scoreLine(scores)}，composite ${composite}`}
+                  detail={`当前综合分 ${composite}/10；选择稿件后可以更新评分。`}
                   active={!pendingRetros.length}
                   done={Boolean(realPredictionCount)}
                   onClick={() => setTab("prediction")}
                 />
                 <WorkflowStep
-                  index="3"
+                  index="2"
                   title="发布前保存预测"
                   detail={`已保存 ${realPredictionCount} 条发布前预测；历史复盘在第 3 步查看`}
                   active={Boolean(profileScripts.length && !realPredictionCount && !pendingRetros.length)}
@@ -1692,7 +1738,7 @@ export function ContentLab({ targetForm = "douyin_speech", surface = "full" }: {
                   onClick={() => setTab("prediction")}
                 />
                 <WorkflowStep
-                  index="4"
+                  index="3"
                   title="发布后登记实绩并复盘"
                   detail={`${pendingRetros.length} 篇等待复盘；已发布历史样本可直接导入，不用手填`}
                   active={Boolean(pendingRetros.length)}
@@ -1700,8 +1746,8 @@ export function ContentLab({ targetForm = "douyin_speech", surface = "full" }: {
                   onClick={() => setTab("retro")}
                 />
                 <WorkflowStep
-                  index="5"
-                  title="满 5 篇后升级 rubric"
+                  index="4"
+                  title="满 5 篇后升级评分标准"
                   detail={`还差 ${Math.max(0, 5 - (metrics?.calibration_samples || 0))} 篇复盘`}
                   active={Boolean(metrics?.calibration_samples && metrics.calibration_samples >= 5)}
                   done={Boolean(metrics?.calibration_samples && metrics.calibration_samples >= 5)}
@@ -1719,7 +1765,7 @@ export function ContentLab({ targetForm = "douyin_speech", surface = "full" }: {
                 {pendingRetros.length ? (
                   <ActionLine tone="warn" text={`优先复盘：${pendingRetros[0].name}`} />
                 ) : profileScripts.length ? (
-                  <ActionLine tone="ok" text={`下一步做发布前预测：${profileScripts[0].name}`} />
+                  <ActionLine tone="ok" text={`下一步做发布前预测：${profileScripts[0].title || profileScripts[0].name}`} />
                 ) : historicalSampleCount ? (
                   <ActionLine tone="ok" text={`已有 ${historicalSampleCount} 条历史样本；下一步准备一篇新稿并做发布前预测`} />
                 ) : (
@@ -1737,16 +1783,17 @@ export function ContentLab({ targetForm = "douyin_speech", surface = "full" }: {
                   <QueueItem icon={<ClipboardList className="h-4 w-4" />} title="待发布" value={`${metrics?.buffer_count || 0}`} detail="已做预测但未发布" />
                 </div>
                 {metrics?.calibration_samples && metrics.calibration_samples >= 5 ? (
-                  <ActionLine tone="ok" text="已达到第一次 rubric bump 的样本门槛" />
+                  <ActionLine tone="ok" text="已达到第一次升级评分标准的样本门槛" />
                 ) : (
-                  <ActionLine tone="plain" text={`还差 ${Math.max(0, 5 - (metrics?.calibration_samples || 0))} 篇复盘脱离 cold-start`} />
+                  <ActionLine tone="plain" text={`还差 ${Math.max(0, 5 - (metrics?.calibration_samples || 0))} 篇复盘完成初始校准`} />
                 )}
               </CardContent>
             </Card>
           </div>
 
+          {publishedPredictionRecords.length || historicalRetroRecords.length ? (
           <div className="grid gap-5 xl:grid-cols-2">
-            <Card>
+            {publishedPredictionRecords.length ? <Card>
               <CardHeader>
                 <CardTitle>发布前预测</CardTitle>
                 <CardDescription>这里仅显示发布前保存的预测；它们发布后会进入复盘。</CardDescription>
@@ -1760,8 +1807,8 @@ export function ContentLab({ targetForm = "douyin_speech", surface = "full" }: {
                   emptyText="还没有保存过发布前预测。"
                 />
               </CardContent>
-            </Card>
-            <Card>
+            </Card> : null}
+            {historicalRetroRecords.length ? <Card>
               <CardHeader>
                 <CardTitle>历史复盘</CardTitle>
                 <CardDescription>这里显示已导入的已发布历史样本；它们不计入发布前预测准确率。</CardDescription>
@@ -1775,8 +1822,9 @@ export function ContentLab({ targetForm = "douyin_speech", surface = "full" }: {
                   emptyText="还没有历史复盘样本。"
                 />
               </CardContent>
-            </Card>
+            </Card> : null}
           </div>
+          ) : null}
         </TabsContent>
 
         <TabsContent value="rubric">
@@ -1785,11 +1833,11 @@ export function ContentLab({ targetForm = "douyin_speech", surface = "full" }: {
             <Card>
               <CardHeader>
                 <CardTitle>当前评分标准</CardTitle>
-                <CardDescription>{activeProfile.label} 当前 profile 的 rubric 文本；打分动作在“最终稿”页完成。</CardDescription>
+                <CardDescription>{activeProfile.label}当前使用的评分标准；打分动作在“最终稿”页完成。</CardDescription>
               </CardHeader>
               <CardContent>
                 <pre className="max-h-[680px] overflow-auto whitespace-pre-wrap rounded-md border bg-background p-4 text-xs leading-6 text-muted-foreground">
-                  {activeRubricText || "未读取到当前 profile 的 rubric。"}
+                  {activeRubricText || "尚未读取到当前评分标准。"}
                 </pre>
               </CardContent>
             </Card>
@@ -1811,7 +1859,7 @@ export function ContentLab({ targetForm = "douyin_speech", surface = "full" }: {
                       选择 MD 导入最终稿
                     </Button>
                     {scriptImportName ? <div className="text-xs text-muted-foreground">最近导入：{scriptImportName}</div> : null}
-                    <div className="text-xs text-muted-foreground">本地位置：最终稿会复制到 scripts/，避免原文件被后续流程改动。</div>
+                    <div className="text-xs text-muted-foreground">导入后会保存一份本地副本，避免后续流程改动原文件。</div>
                   </div>
                   <div className="flex items-center gap-3 text-xs text-muted-foreground">
                     <div className="h-px flex-1 bg-border" />
@@ -2028,7 +2076,7 @@ export function ContentLab({ targetForm = "douyin_speech", surface = "full" }: {
                       <Button
                         variant="outline"
                         size="sm"
-                        onClick={() => openAiModelPicker("给最终稿打分", "选择这次用于 rubric 打分的模型预设。", runAiScore)}
+                        onClick={() => openAiModelPicker("给最终稿打分", "选择这次用于评分的模型预设。", runAiScore)}
                         disabled={busy === "ai-score" || !selectedScript}
                         className="gap-2"
                       >
@@ -2121,7 +2169,7 @@ export function ContentLab({ targetForm = "douyin_speech", surface = "full" }: {
           <Card>
             <CardHeader>
               <CardTitle>当前最终稿</CardTitle>
-              <CardDescription>这里只列出 `scripts/` 里的稿子。已被预测引用的稿子不能直接删除。</CardDescription>
+              <CardDescription>这里只列出已保存的最终稿。已被预测引用的稿子不能直接删除。</CardDescription>
             </CardHeader>
             <CardContent className="grid gap-3">
               {profileScripts.length ? (
@@ -2192,7 +2240,7 @@ export function ContentLab({ targetForm = "douyin_speech", surface = "full" }: {
           <Card>
             <CardHeader>
               <CardTitle>已保存的发布前预测</CardTitle>
-              <CardDescription>这里只显示发布前预测；公众号历史复盘在“3 复盘”页查看。</CardDescription>
+              <CardDescription>这里只显示发布前预测；公众号历史复盘在“复盘”页查看。</CardDescription>
             </CardHeader>
             <CardContent>
               <PredictionRecordList
@@ -2208,7 +2256,7 @@ export function ContentLab({ targetForm = "douyin_speech", surface = "full" }: {
 
         {showCandidatesTab ? (
         <TabsContent value="candidates">
-          <div className="grid gap-5 xl:grid-cols-[420px_1fr]">
+          <div className={`grid gap-5 ${candidatePool.length ? "xl:grid-cols-[420px_1fr]" : "max-w-3xl"}`}>
             <div className="space-y-5">
               <Card>
               <CardHeader>
@@ -2216,8 +2264,14 @@ export function ContentLab({ targetForm = "douyin_speech", surface = "full" }: {
                 <CardDescription>把文章链接、灵感或角度放进统一选题池；后续可打分、再从几篇素材里综合出一篇新稿。</CardDescription>
               </CardHeader>
               <CardContent className="space-y-3">
-                <Input value={candidateTitle} onChange={(event) => setCandidateTitle(event.target.value)} placeholder="选题标题" />
-                <Textarea value={candidateSnapshot} onChange={(event) => setCandidateSnapshot(event.target.value)} placeholder="素材摘要 / 角度 / 链接上下文" className="min-h-[180px]" />
+                <label className="grid gap-1.5 text-sm">
+                  <span className="font-medium">选题标题</span>
+                  <Input value={candidateTitle} onChange={(event) => setCandidateTitle(event.target.value)} placeholder="用一句话概括这个选题" />
+                </label>
+                <label className="grid gap-1.5 text-sm">
+                  <span className="font-medium">素材摘要、角度或链接</span>
+                  <Textarea value={candidateSnapshot} onChange={(event) => setCandidateSnapshot(event.target.value)} placeholder="记录值得展开的事实、观点和来源" className="min-h-[180px]" />
+                </label>
                 <div className="grid gap-2">
                   <Button onClick={addCandidate} disabled={busy === "candidate"} className="w-full gap-2">
                     {busy === "candidate" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Lightbulb className="h-4 w-4" />}
@@ -2229,14 +2283,14 @@ export function ContentLab({ targetForm = "douyin_speech", surface = "full" }: {
                   </Button>
                 </div>
                 {candidateImportName ? <div className="text-xs text-muted-foreground">最近导入：{candidateImportName}</div> : null}
-                <div className="text-xs text-muted-foreground">本地位置：统一选题池写入 candidates.md。</div>
               </CardContent>
             </Card>
 
+              {candidatePool.length ? (
               <Card>
                 <CardHeader>
                   <CardTitle>综合生成最终稿</CardTitle>
-                  <CardDescription>先确定当前目标闭环，再从 2 到 4 篇素材里综合出一篇新稿；生成后直接进入对应闭环的 `2 最终稿`。</CardDescription>
+                  <CardDescription>先确定当前目标闭环，再从 2 到 4 篇素材里综合出一篇新稿；生成后直接进入对应闭环的“最终稿与预测”。</CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-3">
                   {surface === "topics" ? (
@@ -2273,13 +2327,19 @@ export function ContentLab({ targetForm = "douyin_speech", surface = "full" }: {
                   ) : (
                     <div className="rounded-md border border-dashed bg-muted/20 p-4 text-sm text-muted-foreground">先在右侧勾选 2 到 4 篇素材。</div>
                   )}
-                  <Input value={composeTitle} onChange={(event) => setComposeTitle(event.target.value)} placeholder="标题可留空，让 AI 自己起" />
-                  <Textarea
-                    value={composeGoal}
-                    onChange={(event) => setComposeGoal(event.target.value)}
-                    placeholder="想强化的角度 / 读者 / 论点（可选）"
-                    className="min-h-[110px]"
-                  />
+                  <label className="grid gap-1.5 text-sm">
+                    <span className="font-medium">新稿标题（可选）</span>
+                    <Input value={composeTitle} onChange={(event) => setComposeTitle(event.target.value)} placeholder="留空时由 AI 拟定" />
+                  </label>
+                  <label className="grid gap-1.5 text-sm">
+                    <span className="font-medium">希望强化的方向（可选）</span>
+                    <Textarea
+                      value={composeGoal}
+                      onChange={(event) => setComposeGoal(event.target.value)}
+                      placeholder="例如目标读者、关键论点或表达风格"
+                      className="min-h-[110px]"
+                    />
+                  </label>
                   <div className="flex flex-wrap gap-2">
                     <Button variant="outline" onClick={() => setSelectedCandidateIds([])} disabled={!selectedCandidateIds.length}>
                       清空已选
@@ -2311,12 +2371,23 @@ export function ContentLab({ targetForm = "douyin_speech", surface = "full" }: {
                     </Button>
                   </div>
                   <div className="text-xs text-muted-foreground">
-                    {surface === "topics" ? `当前会生成${activeProfile.label}稿件，并自动跳到对应一级闭环页的“2 最终稿”。` : "生成后会自动进入“2 最终稿”，继续做打分和发布前预测。"}
+                    {surface === "topics" ? `当前会生成${activeProfile.label}稿件，并自动跳到对应一级闭环页的“最终稿与预测”。` : "生成后会自动进入“最终稿与预测”，继续做打分和发布前预测。"}
                   </div>
                 </CardContent>
               </Card>
+              ) : (
+                <div className="rounded-md border border-dashed bg-muted/20 p-5 text-sm text-muted-foreground">
+                  <div className="font-medium text-foreground">也可以从采集页加入素材</div>
+                  <div className="mt-1">采集抖音作品或公众号文章后，在详情页点“加入统一选题池”。</div>
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    <Button variant="outline" size="sm" onClick={() => { window.location.hash = "douyin" }}>去抖音采集</Button>
+                    <Button variant="outline" size="sm" onClick={() => { window.location.hash = "wechat" }}>去微信采集</Button>
+                  </div>
+                </div>
+              )}
             </div>
 
+            {candidatePool.length ? (
             <Card>
               <CardHeader>
                 <div className="flex flex-col gap-3 xl:flex-row xl:items-start xl:justify-between">
@@ -2366,7 +2437,7 @@ export function ContentLab({ targetForm = "douyin_speech", surface = "full" }: {
                               }
                               return (
                                 <Badge key={`${item.id || item.title}-${profileId}`} variant={profileId === activeTargetForm ? "secondary" : "outline"}>
-                                  composite ({profileId}:{score.rubric_version || "v0"}) {score.composite ?? calcComposite(score.scores)}
+                                  {profile.label}综合分 {score.composite ?? calcComposite(score.scores)}
                                 </Badge>
                               )
                             })}
@@ -2383,7 +2454,7 @@ export function ContentLab({ targetForm = "douyin_speech", surface = "full" }: {
                       </div>
                       {activeCandidateProfileScore?.scores && Object.keys(activeCandidateProfileScore.scores).length ? (
                         <div className="mt-3 text-xs text-muted-foreground">
-                          当前视角 {activeProfile.label}：{dimensions.map((dim) => `${dim}=${activeCandidateProfileScore.scores?.[dim] ?? "-"}`).join(" ")}
+                          当前视角 {activeProfile.label}：{dimensions.map((dim) => `${activeDimensionLabels[dim]} ${activeCandidateProfileScore.scores?.[dim] ?? "-"}`).join(" · ")}
                         </div>
                       ) : null}
                       {item.note ? <div className="mt-2 text-sm text-muted-foreground">{item.note}</div> : null}
@@ -2403,7 +2474,7 @@ export function ContentLab({ targetForm = "douyin_speech", surface = "full" }: {
                             {dimensions.map((dim) => (
                               <label key={dim} className="grid gap-1 text-xs">
                                 <span className="font-mono font-medium">
-                                  {dim} <span className="font-sans text-muted-foreground">{activeDimensionLabels[dim]}</span>
+                                  {activeDimensionLabels[dim]}
                                 </span>
                                 <Input
                                   type="number"
@@ -2417,7 +2488,7 @@ export function ContentLab({ targetForm = "douyin_speech", surface = "full" }: {
                             ))}
                           </div>
                           <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-                            <Badge variant="secondary">composite {calcComposite(candidateScores)}</Badge>
+                            <Badge variant="secondary">综合分 {calcComposite(candidateScores)}</Badge>
                             <div className="flex gap-2">
                               <Button
                                 variant="outline"
@@ -2487,11 +2558,10 @@ export function ContentLab({ targetForm = "douyin_speech", surface = "full" }: {
                       )}
                     </div>
                   )})
-                ) : (
-                  <div className="rounded-md border border-dashed bg-muted/20 p-8 text-center text-sm text-muted-foreground">统一选题池为空。</div>
-                )}
+                ) : null}
               </CardContent>
             </Card>
+            ) : null}
           </div>
         </TabsContent>
         ) : null}
@@ -2589,30 +2659,24 @@ export function ContentLab({ targetForm = "douyin_speech", surface = "full" }: {
   )
 }
 
-function LabMetric({ label, value, detail, icon }: { label: string; value: React.ReactNode; detail: string; icon: React.ReactNode }) {
+function SummaryMetric({ label, value, detail }: { label: string; value: React.ReactNode; detail: string }) {
   return (
-    <Card>
-      <CardContent className="flex items-start justify-between gap-3 p-4">
-        <div className="min-w-0">
-          <div className="text-xs text-muted-foreground">{label}</div>
-          <div className="mt-1 truncate text-lg font-semibold">{value}</div>
-          <div className="mt-1 line-clamp-2 text-xs text-muted-foreground">{detail}</div>
-        </div>
-        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border bg-background text-muted-foreground">{icon}</div>
-      </CardContent>
-    </Card>
+    <div className="min-w-0 bg-background p-3">
+      <dt className="text-xs text-muted-foreground">{label}</dt>
+      <dd className="mt-1 truncate text-lg font-semibold">{value}</dd>
+      <dd className="mt-1 truncate text-xs text-muted-foreground">{detail}</dd>
+    </div>
   )
 }
 
 function QueueItem({ icon, title, value, detail }: { icon: React.ReactNode; title: string; value: string; detail: string }) {
   return (
-    <div className="rounded-md border bg-background p-4">
-      <div className="flex items-center gap-2 text-sm text-muted-foreground">
-        {icon}
-        {title}
+    <div className="flex items-center justify-between gap-4 border-b py-3 last:border-b-0">
+      <div className="min-w-0">
+        <div className="flex items-center gap-2 text-sm font-medium">{icon}{title}</div>
+        <div className="mt-1 truncate text-xs text-muted-foreground">{detail}</div>
       </div>
-      <div className="mt-2 text-2xl font-semibold">{value}</div>
-      <div className="mt-1 text-sm text-muted-foreground">{detail}</div>
+      <div className="text-xl font-semibold">{value}</div>
     </div>
   )
 }
@@ -2698,12 +2762,11 @@ function PredictionRecordList({
                 <div className="flex flex-wrap items-center gap-2">
                   <Badge variant={prediction.reconstructed ? "secondary" : prediction.has_retro ? "outline" : "default"}>{status}</Badge>
                   {prediction.bucket ? <Badge variant="outline">档位 {prediction.bucket}</Badge> : null}
-                  {prediction.composite !== null && prediction.composite !== undefined ? <Badge variant="outline">composite {prediction.composite}</Badge> : null}
+                  {prediction.composite !== null && prediction.composite !== undefined ? <Badge variant="outline">综合分 {prediction.composite}</Badge> : null}
                   <span className="text-xs text-muted-foreground">{formatDate(prediction.updated_at)}</span>
                 </div>
                 <div className="mt-2 truncate font-medium">{prediction.title || prediction.name}</div>
                 <div className="mt-1 text-sm text-muted-foreground">{detail}</div>
-                <div className="mt-2 break-all font-mono text-xs text-muted-foreground">{prediction.path}</div>
               </div>
               <div className="flex gap-2">
                 <Button variant="outline" size="sm" onClick={() => onOpen(prediction)}>
@@ -2749,15 +2812,14 @@ function ScorePanel({
       <CardHeader>
         <CardTitle>{compact ? "维度分" : "评分台"}</CardTitle>
         <CardDescription>
-          {scoreLine(scores)} {"->"} composite {composite}
+          已填写 {dimensions.length} 个维度，当前综合分 {composite}/10
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
         <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-1">
           {dimensions.map((dim) => (
             <label key={dim} className="grid grid-cols-[86px_1fr_64px] items-center gap-3 rounded-md border bg-background px-3 py-2 text-sm">
-              <span className="font-mono font-medium">{dim}</span>
-              <span className="min-w-0 truncate text-muted-foreground">{profile.dimensions[dim]?.label || dim}</span>
+              <span className="col-span-2 min-w-0 truncate font-medium">{profile.dimensions[dim]?.label || dim}</span>
               <Input
                 type="number"
                 min={0}
@@ -2770,7 +2832,7 @@ function ScorePanel({
           ))}
         </div>
         <div className="rounded-md border bg-muted/30 p-4">
-          <div className="text-xs text-muted-foreground">等权 v0 composite</div>
+          <div className="text-xs text-muted-foreground">当前综合分（满分 10 分）</div>
           <div className="mt-1 text-3xl font-semibold">{composite}</div>
         </div>
       </CardContent>

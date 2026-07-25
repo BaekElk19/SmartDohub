@@ -21,7 +21,12 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
+import { StatusNotice } from "@/components/ui/status-notice"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { friendlyError, messageTone } from "@/lib/errors"
+
+type WechatView = "collect" | "accounts" | "articles" | "detail"
 
 type WechatEngineStatus = {
   installed: boolean
@@ -153,7 +158,7 @@ async function api<T>(path: string, init?: RequestInit): Promise<T> {
   })
   const data = await response.json().catch(() => ({}))
   if (!response.ok || data.error) {
-    throw new Error(data.error || `HTTP ${response.status}`)
+    throw new Error(friendlyError(data.error || `HTTP ${response.status}`, "公众号请求没有完成"))
   }
   return data as T
 }
@@ -209,6 +214,7 @@ function MetricCard({ label, value, icon }: { label: string; value: number; icon
 }
 
 export function WechatPanel() {
+  const [wechatView, setWechatView] = useState<WechatView>("collect")
   const [engine, setEngine] = useState<WechatEngineStatus | null>(null)
   const [status, setStatus] = useState<WechatStatus | null>(null)
   const [accounts, setAccounts] = useState<WechatAccount[]>([])
@@ -396,6 +402,7 @@ export function WechatPanel() {
       setSelectedAccount(data)
       setSelectedArticle(data.articles[0] ?? null)
       setArticleDetail(null)
+      setWechatView("articles")
       setMessage(`已保存 ${data.articles.length} 篇文章索引。`)
     } catch (error) {
       setMessage(error instanceof Error ? error.message : String(error))
@@ -430,6 +437,7 @@ export function WechatPanel() {
         plain_text: data.plain_text,
       })
       setReferenceUrl("")
+      setWechatView("detail")
       setMessage(`${data.existing ? "已更新本地参考" : "已保存到本地参考"}：${data.article.title}${data.path ? `（${data.path}）` : ""}`)
     } catch (error) {
       setMessage(error instanceof Error ? error.message : String(error))
@@ -446,6 +454,7 @@ export function WechatPanel() {
       setSelectedAccount(data)
       setSelectedArticle(data.articles[0] ?? null)
       setArticleDetail(null)
+      setWechatView("articles")
     } catch (error) {
       setMessage(error instanceof Error ? error.message : String(error))
     } finally {
@@ -463,6 +472,7 @@ export function WechatPanel() {
         `/api/wechat/accounts/${encodeURIComponent(selectedAccount.account.fakeid)}/articles/${encodeURIComponent(article.article_id)}`,
       )
       setArticleDetail(data)
+      setWechatView("detail")
     } catch (error) {
       setMessage(error instanceof Error ? error.message : String(error))
     } finally {
@@ -646,161 +656,160 @@ export function WechatPanel() {
   }, [pollingLogin, loginSessionId])
 
   return (
+    <Tabs value={wechatView} onValueChange={(value) => setWechatView(value as WechatView)} className="space-y-5">
+      <div className="overflow-x-auto border-b" aria-label="微信公众号采集功能">
+        <TabsList className="h-auto w-max justify-start gap-5 rounded-none bg-transparent p-0">
+          <TabsTrigger value="collect" className="gap-2 rounded-none border-b border-transparent px-1 pb-3 pt-1 shadow-none data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:shadow-none">
+            <Search className="h-3.5 w-3.5" />
+            采集
+          </TabsTrigger>
+          <TabsTrigger value="accounts" className="gap-2 rounded-none border-b border-transparent px-1 pb-3 pt-1 shadow-none data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:shadow-none">
+            <Newspaper className="h-3.5 w-3.5" />
+            本地公众号
+          </TabsTrigger>
+          <TabsTrigger value="articles" className="gap-2 rounded-none border-b border-transparent px-1 pb-3 pt-1 shadow-none data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:shadow-none">
+            <ListVideo className="h-3.5 w-3.5" />
+            文章列表
+          </TabsTrigger>
+          <TabsTrigger value="detail" className="gap-2 rounded-none border-b border-transparent px-1 pb-3 pt-1 shadow-none data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:shadow-none">
+            <ExternalLink className="h-3.5 w-3.5" />
+            文章详情
+          </TabsTrigger>
+        </TabsList>
+      </div>
+
+      {message ? (
+        <StatusNotice
+          message={message}
+          tone={messageTone(message)}
+          onDismiss={() => setMessage("")}
+          action={messageTone(message) === "error" ? (
+            <Button variant="outline" size="sm" onClick={() => loadWechatEngine().catch((error) => setMessage(error instanceof Error ? error.message : String(error)))}>
+              重新检查
+            </Button>
+          ) : undefined}
+        />
+      ) : null}
+
     <div className="grid gap-5 xl:grid-cols-[420px_1fr]">
       <div className="grid gap-5 content-start">
+        {wechatView === "collect" ? (
         <Card>
           <CardHeader className="flex-row items-start justify-between gap-4">
             <div>
-              <CardTitle>公众号引擎</CardTitle>
-              <CardDescription>由 SmartDohub 托管采集引擎，并在这里完成扫码、状态检查和文章采集。</CardDescription>
+              <CardTitle>采集公众号内容</CardTitle>
+              <CardDescription>直接保存文章链接，或登录后按公众号名称批量采集。</CardDescription>
             </div>
-            <Badge variant={engineRunning ? "secondary" : "outline"}>{engineRunning ? "运行中" : engine?.installed ? "已停止" : "未安装"}</Badge>
+            <Badge variant={status?.ok ? "secondary" : "outline"}>{status?.ok ? "采集已就绪" : engineRunning ? "需要登录" : "未启动"}</Badge>
           </CardHeader>
-          <CardContent className="space-y-3">
-            <div className="rounded-md border bg-background p-3">
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <CardContent className="space-y-5">
+            {!engineRunning ? (
+              <div className="flex flex-col gap-3 rounded-md border border-amber-200 bg-amber-50 p-4 text-amber-950 sm:flex-row sm:items-center sm:justify-between">
                 <div>
-                  <div className="text-sm font-medium">{engine?.message || "正在读取公众号引擎状态。"}</div>
-                  <div className="mt-1 text-xs text-muted-foreground">
-                    {engineRunning ? "可以扫码登录、搜索公众号和获取文章全文。" : "启动后会自动准备本地依赖，首次启动可能需要一些时间。"}
-                  </div>
+                  <div className="text-sm font-medium">先启动公众号采集服务</div>
+                  <div className="mt-1 text-xs text-amber-800">首次启动会自动准备本地依赖，可能需要一点时间。</div>
                 </div>
+                <Button onClick={startWechatEngine} disabled={busy === "wechat-engine"} className="shrink-0 gap-2">
+                  {busy === "wechat-engine" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Power className="h-4 w-4" />}
+                  启动采集服务
+                </Button>
+              </div>
+            ) : null}
+
+            {engineRunning && !status?.ok ? (
+              <div className="rounded-md border bg-background p-4">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <div className="text-sm font-medium">登录微信公众平台</div>
+                    <div className="mt-1 text-xs text-muted-foreground">使用公众号管理员微信扫码。完成后会自动更新状态。</div>
+                  </div>
+                  <Button size="sm" onClick={startWechatLogin} disabled={busy === "wechat-login"} className="gap-2">
+                    {busy === "wechat-login" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
+                    {loginSessionId ? "刷新二维码" : "获取二维码"}
+                  </Button>
+                </div>
+                {loginSessionId && qrNonce ? (
+                  <div className="mt-4 grid justify-items-center gap-3">
+                    <img
+                      src={`/api/wechat/login/qrcode?rnd=${encodeURIComponent(qrNonce)}`}
+                      alt="微信扫码登录二维码"
+                      className="h-[190px] w-[190px] rounded bg-white object-contain"
+                      onError={() => setLoginStatusText("二维码加载失败，请重新获取。")}
+                    />
+                    <div className={pollingLogin ? "text-sm text-primary" : "text-sm text-muted-foreground"}>{loginStatusText}</div>
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
+
+            <div className="grid gap-1.5">
+              <label htmlFor="wechat-reference-url" className="text-sm font-medium">保存单篇文章</label>
+              <div className="grid gap-2 sm:grid-cols-[1fr_auto]">
+                <Input
+                  id="wechat-reference-url"
+                  value={referenceUrl}
+                  onChange={(event) => setReferenceUrl(event.target.value)}
+                  placeholder="粘贴 mp.weixin.qq.com 文章链接"
+                  onKeyDown={(event) => { if (event.key === "Enter") importWechatReferenceUrl() }}
+                />
+                <Button onClick={importWechatReferenceUrl} disabled={busy === "wechat-import-url" || !engineRunning || !referenceUrl.trim()} className="gap-2">
+                  {busy === "wechat-import-url" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Link2 className="h-4 w-4" />}
+                  保存文章
+                </Button>
+              </div>
+              <div className="text-xs text-muted-foreground">保存后可在文章详情中加入统一选题池。</div>
+            </div>
+
+            <div className="grid gap-3 border-t pt-5">
+              <label htmlFor="wechat-account-query" className="text-sm font-medium">按公众号批量采集</label>
+              <div className="grid gap-2 sm:grid-cols-[1fr_auto]">
+                <Input id="wechat-account-query" value={searchQuery} onChange={(event) => setSearchQuery(event.target.value)} placeholder="输入公众号名称" />
+                <Button onClick={searchWechatAccounts} disabled={busy === "wechat-search" || !engineRunning || !searchQuery.trim()} className="gap-2">
+                  {busy === "wechat-search" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Search className="h-4 w-4" />}
+                  搜索公众号
+                </Button>
+              </div>
+              <div className="grid gap-2 sm:grid-cols-[150px_1fr]">
+                <label className="grid gap-1.5 text-sm"><span className="text-xs text-muted-foreground">最多采集</span><Input type="number" min={1} max={100} value={collectCount} onChange={(event) => setCollectCount(Number(event.target.value))} /></label>
+                <label className="grid gap-1.5 text-sm"><span className="text-xs text-muted-foreground">文章关键词（可选）</span><Input value={articleKeyword} onChange={(event) => setArticleKeyword(event.target.value)} placeholder="例如：AI" /></label>
+              </div>
+              <div className="grid gap-2">
+                {searchResults.map((account) => (
+                  <button key={account.fakeid} type="button" onClick={() => collectWechatArticles(account)} className="rounded-md border bg-background p-3 text-left transition-colors hover:bg-muted/40" disabled={busy === `wechat-collect:${account.fakeid}` || !engineRunning}>
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="min-w-0"><div className="truncate font-medium">{account.nickname || "未命名公众号"}</div><div className="mt-1 truncate text-xs text-muted-foreground">点击采集这个公众号的近期文章</div></div>
+                      {busy === `wechat-collect:${account.fakeid}` ? <Loader2 className="h-4 w-4 animate-spin" /> : <ChevronRight className="h-4 w-4" />}
+                    </div>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <details className="rounded-md border bg-background">
+              <summary className="cursor-pointer px-4 py-3 text-sm font-medium">服务控制与诊断</summary>
+              <div className="space-y-3 border-t p-4">
                 <div className="flex flex-wrap gap-2">
-                  <Button onClick={startWechatEngine} disabled={busy === "wechat-engine" || engineRunning} className="gap-2">
-                    {busy === "wechat-engine" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Power className="h-4 w-4" />}
-                    启动引擎
+                  <Button variant="outline" onClick={checkWechatStatus} disabled={busy === "wechat-status" || !engineRunning} className="gap-2">
+                    {busy === "wechat-status" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Rss className="h-4 w-4" />}
+                    检查登录状态
                   </Button>
                   <Button variant="outline" onClick={stopWechatEngine} disabled={busy === "wechat-engine-stop" || !engineRunning} className="gap-2">
                     {busy === "wechat-engine-stop" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Power className="h-4 w-4" />}
-                    停止
+                    停止采集服务
                   </Button>
-                  <Button variant="outline" size="icon" onClick={loadWechatEngine} aria-label="刷新公众号引擎状态">
-                    <RefreshCw className="h-4 w-4" />
-                  </Button>
+                  <Button variant="outline" size="icon" onClick={loadWechatEngine} aria-label="刷新采集服务状态"><RefreshCw className="h-4 w-4" /></Button>
                 </div>
+                {status ? <div className="grid gap-1 text-xs text-muted-foreground">{status.checks.map((item, index) => <div key={index}>{String(item.name || "检查项")}：{item.ok ? "正常" : "待处理"}</div>)}</div> : null}
+                {engine?.health_error && !engineRunning ? <div className="text-xs text-amber-700">{engine.health_error}</div> : null}
+                {engine?.log_tail ? <pre className="max-h-40 overflow-auto rounded bg-muted/40 p-3 text-xs">{engine.log_tail}</pre> : null}
+                {engine?.log_path ? <div className="break-all text-xs text-muted-foreground">日志：{engine.log_path}</div> : null}
               </div>
-              {engine?.log_tail ? <pre className="mt-3 max-h-40 overflow-auto rounded bg-muted/40 p-3 text-xs">{engine.log_tail}</pre> : null}
-              {engine?.health_error && !engineRunning ? <div className="mt-2 text-xs text-amber-700">{engine.health_error}</div> : null}
-              {engine?.log_path ? <div className="mt-2 break-all text-xs text-muted-foreground">日志：{engine.log_path}</div> : null}
-            </div>
-            <Button onClick={checkWechatStatus} disabled={busy === "wechat-status" || !engineRunning} className="w-full gap-2">
-              {busy === "wechat-status" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Rss className="h-4 w-4" />}
-              检查登录状态
-            </Button>
-            {status ? (
-              <div className="rounded-md border bg-background p-3 text-sm">
-                <div className={status.ok ? "text-emerald-700" : "text-amber-700"}>{status.message}</div>
-                <div className="mt-2 grid gap-1 text-xs text-muted-foreground">
-                  {status.checks.map((item, index) => (
-                    <div key={index}>{String(item.name || "check")}：{item.ok ? "通过" : String(item.error || "未通过")}</div>
-                  ))}
-                </div>
-              </div>
-            ) : null}
-            <div className="rounded-md border bg-background p-3">
-              <div className="flex items-center justify-between gap-3">
-                <div>
-                  <div className="text-sm font-medium">扫码登录</div>
-                  <div className="mt-1 text-xs text-muted-foreground">使用公众号管理员微信扫描二维码。</div>
-                </div>
-                <Button size="sm" onClick={startWechatLogin} disabled={busy === "wechat-login" || !engineRunning} className="gap-2">
-                  {busy === "wechat-login" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
-                  获取二维码
-                </Button>
-              </div>
-              <div className="mt-3 flex min-h-[212px] items-center justify-center rounded-md border bg-muted/20 p-3">
-                {loginSessionId && qrNonce && engineRunning ? (
-                  <img
-                    src={`/api/wechat/login/qrcode?rnd=${encodeURIComponent(qrNonce)}`}
-                    alt="微信扫码登录二维码"
-                    className="h-[190px] w-[190px] rounded bg-white object-contain"
-                    onError={() => setLoginStatusText("二维码加载失败，请确认公众号引擎已启动。")}
-                  />
-                ) : (
-                  <div className="text-center text-sm text-muted-foreground">{engineRunning ? "点击“获取二维码”开始登录。" : "先启动公众号引擎，再获取二维码。"}</div>
-                )}
-              </div>
-              <div className="mt-3 flex flex-col gap-2 text-sm sm:flex-row sm:items-center sm:justify-between">
-                <div className={pollingLogin ? "text-primary" : "text-muted-foreground"}>{loginStatusText}</div>
-                <div className="flex gap-2">
-                  <Button variant="outline" size="sm" onClick={refreshWechatQrcode} disabled={!engineRunning} className="gap-2">
-                    <RefreshCw className="h-3.5 w-3.5" />
-                    刷新二维码
-                  </Button>
-                  {pollingLogin ? (
-                    <Button variant="outline" size="sm" onClick={() => setPollingLogin(false)}>
-                      停止轮询
-                    </Button>
-                  ) : null}
-                </div>
-              </div>
-            </div>
+            </details>
           </CardContent>
         </Card>
+        ) : null}
 
-        <Card>
-          <CardHeader>
-            <CardTitle>保存文章链接</CardTitle>
-            <CardDescription>直接把公众号文章保存成本地参考。</CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-3">
-            <div className="grid gap-2 sm:grid-cols-[1fr_auto]">
-              <Input
-                value={referenceUrl}
-                onChange={(event) => setReferenceUrl(event.target.value)}
-                placeholder="https://mp.weixin.qq.com/s/..."
-                onKeyDown={(event) => {
-                  if (event.key === "Enter") importWechatReferenceUrl()
-                }}
-              />
-              <Button onClick={importWechatReferenceUrl} disabled={busy === "wechat-import-url" || !engineRunning} className="gap-2">
-                {busy === "wechat-import-url" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Link2 className="h-4 w-4" />}
-                保存文章链接
-              </Button>
-            </div>
-            <div className="text-xs text-muted-foreground">保存后会自动出现在本地参考，并可继续存为统一选题池素材。</div>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader>
-            <CardTitle>搜索公众号</CardTitle>
-            <CardDescription>用名称搜索 fakeid，再采集文章索引。</CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-3">
-            <div className="grid gap-2 sm:grid-cols-[1fr_auto]">
-              <Input value={searchQuery} onChange={(event) => setSearchQuery(event.target.value)} placeholder="公众号名称" />
-              <Button onClick={searchWechatAccounts} disabled={busy === "wechat-search" || !engineRunning} className="gap-2">
-                {busy === "wechat-search" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Search className="h-4 w-4" />}
-                搜索
-              </Button>
-            </div>
-            <div className="grid gap-2 sm:grid-cols-[120px_1fr]">
-              <Input type="number" min={1} max={100} value={collectCount} onChange={(event) => setCollectCount(Number(event.target.value))} />
-              <Input value={articleKeyword} onChange={(event) => setArticleKeyword(event.target.value)} placeholder="文章关键词，可留空" />
-            </div>
-            <div className="grid gap-2">
-              {searchResults.map((account) => (
-                <button
-                  key={account.fakeid}
-                  type="button"
-                  onClick={() => collectWechatArticles(account)}
-                  className="rounded-md border bg-background p-3 text-left transition-colors hover:bg-muted/40"
-                  disabled={busy === `wechat-collect:${account.fakeid}` || !engineRunning}
-                >
-                  <div className="flex items-center justify-between gap-3">
-                    <div className="min-w-0">
-                      <div className="truncate font-medium">{account.nickname || account.fakeid}</div>
-                      <div className="mt-1 truncate text-xs text-muted-foreground">{account.alias || account.fakeid}</div>
-                    </div>
-                    {busy === `wechat-collect:${account.fakeid}` ? <Loader2 className="h-4 w-4 animate-spin" /> : <ChevronRight className="h-4 w-4" />}
-                  </div>
-                </button>
-              ))}
-            </div>
-          </CardContent>
-        </Card>
-
+        {wechatView === "accounts" || wechatView === "articles" ? (
         <Card>
           <CardHeader>
             <CardTitle>本地公众号</CardTitle>
@@ -831,18 +840,38 @@ export function WechatPanel() {
             )}
           </CardContent>
         </Card>
+        ) : null}
       </div>
 
       <div className="grid gap-5 content-start">
-        {message ? <div className="rounded-md border bg-card px-4 py-3 text-sm text-muted-foreground">{message}</div> : null}
+        {wechatView === "collect" ? (
+          <Card>
+            <CardHeader><CardTitle>当前素材库</CardTitle><CardDescription>采集结果会进入本地公众号和文章列表。</CardDescription></CardHeader>
+            <CardContent className="space-y-5">
+              <dl className="grid grid-cols-3 divide-x rounded-md bg-muted/30 py-4 text-center">
+                <div><dt className="text-xs text-muted-foreground">公众号</dt><dd className="mt-1 text-2xl font-semibold">{accounts.length}</dd></div>
+                <div><dt className="text-xs text-muted-foreground">当前文章</dt><dd className="mt-1 text-2xl font-semibold">{articles.length}</dd></div>
+                <div><dt className="text-xs text-muted-foreground">已有全文</dt><dd className="mt-1 text-2xl font-semibold">{articles.filter((item) => item.content_fetched).length}</dd></div>
+              </dl>
+              <ol className="grid gap-3 text-sm">
+                <WorkflowMiniStep index="1" title="保存或搜索" detail="提供文章链接或公众号名称" />
+                <WorkflowMiniStep index="2" title="采集文章" detail="保存近期文章列表" />
+                <WorkflowMiniStep index="3" title="获取全文" detail="按需读取文章内容" />
+                <WorkflowMiniStep index="4" title="加入选题池" detail="跨平台继续生成内容" />
+              </ol>
+              {accounts.length ? <Button variant="outline" onClick={() => setWechatView("accounts")} className="w-full">查看本地公众号</Button> : null}
+            </CardContent>
+          </Card>
+        ) : wechatView !== "detail" ? (
+          <div className="grid gap-5 md:grid-cols-4">
+            <MetricCard label="本地公众号" value={accounts.length} icon={<Newspaper className="h-4 w-4" />} />
+            <MetricCard label="当前文章" value={articles.length} icon={<ListVideo className="h-4 w-4" />} />
+            <MetricCard label="已取全文" value={articles.filter((item) => item.content_fetched).length} icon={<Check className="h-4 w-4" />} />
+            <MetricCard label="已取表现" value={articles.filter((item) => item.metrics).length} icon={<BarChart3 className="h-4 w-4" />} />
+          </div>
+        ) : null}
 
-        <div className="grid gap-5 md:grid-cols-4">
-          <MetricCard label="本地公众号" value={accounts.length} icon={<Newspaper className="h-4 w-4" />} />
-          <MetricCard label="当前文章" value={articles.length} icon={<ListVideo className="h-4 w-4" />} />
-          <MetricCard label="已取全文" value={articles.filter((item) => item.content_fetched).length} icon={<Check className="h-4 w-4" />} />
-          <MetricCard label="已取表现" value={articles.filter((item) => item.metrics).length} icon={<BarChart3 className="h-4 w-4" />} />
-        </div>
-
+        {wechatView === "articles" ? (
         <Card>
           <CardHeader className="flex-row items-start justify-between gap-4">
             <div>
@@ -922,8 +951,9 @@ export function WechatPanel() {
             )}
           </CardContent>
         </Card>
+        ) : null}
 
-        {selectedArticle ? (
+        {wechatView === "detail" && selectedArticle ? (
           <Card>
             <CardHeader className="flex-row items-start justify-between gap-4">
               <div>
@@ -1074,9 +1104,12 @@ export function WechatPanel() {
               {selectedArticle.plain_content_path ? <div className="break-all text-xs text-muted-foreground">{selectedArticle.plain_content_path}</div> : null}
             </CardContent>
           </Card>
+        ) : wechatView === "detail" ? (
+          <EmptyState title="尚未选择文章" description="先从“文章列表”中打开一篇文章，再查看全文、表现和入池操作。" />
         ) : null}
       </div>
     </div>
+    </Tabs>
   )
 }
 function EmptyState({ title, description }: { title: string; description: string }) {
@@ -1085,5 +1118,14 @@ function EmptyState({ title, description }: { title: string; description: string
       <div className="text-sm font-medium">{title}</div>
       <div className="mt-1 max-w-md text-sm text-muted-foreground">{description}</div>
     </div>
+  )
+}
+
+function WorkflowMiniStep({ index, title, detail }: { index: string; title: string; detail: string }) {
+  return (
+    <li className="flex items-start gap-3">
+      <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-primary text-xs font-semibold text-primary-foreground">{index}</span>
+      <span><span className="block font-medium">{title}</span><span className="text-xs text-muted-foreground">{detail}</span></span>
+    </li>
   )
 }

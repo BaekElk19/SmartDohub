@@ -32,9 +32,11 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
+import { StatusNotice } from "@/components/ui/status-notice"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Textarea } from "@/components/ui/textarea"
+import { messageTone } from "@/lib/errors"
 
 type Author = {
   sec_user_id: string
@@ -390,7 +392,7 @@ export function DouyinPanel() {
       setTab("douyin")
       setDouyinView("videos")
       syncDouyinHash("videos", data.author.sec_user_id, data.posts[0]?.aweme_id, "push")
-      setMessage(`已保存 ${data.posts.length} 条 metadata。`)
+      setMessage(`已保存 ${data.posts.length} 条作品信息。`)
     } catch (error) {
       setMessage(error instanceof Error ? error.message : String(error))
     } finally {
@@ -414,7 +416,7 @@ export function DouyinPanel() {
 
   async function copyWebhookUrl() {
     await navigator.clipboard.writeText(webhookUrl)
-    setMessage("已复制 Cookie Webhook 地址。")
+    setMessage("已复制 Cookie 接收地址。")
   }
 
   async function openExtensionSetup(mode: "quick" | "manual" = "quick") {
@@ -427,7 +429,7 @@ export function DouyinPanel() {
       })
       setExtensionSetup(result)
       await navigator.clipboard.writeText(result.extension_path).catch(() => undefined)
-      setMessage(`${result.message} 扩展盽已制到剴板`)
+      setMessage(`${result.message} 扩展路径已复制到剪贴板。`)
     } catch (error) {
       setMessage(error instanceof Error ? error.message : String(error))
     } finally {
@@ -444,7 +446,7 @@ export function DouyinPanel() {
         method: "POST",
         body: JSON.stringify({ sec_user_id: currentAuthor.sec_user_id, aweme_id: post.aweme_id }),
       })
-      setMessage(`已下?${post.aweme_id}?{formatNumber(result.bytes_written)} bytes。`)
+      setMessage(`作品已下载，共 ${formatNumber(result.bytes_written)} 字节。`)
       const data = await api<AuthorDetail>(`/api/authors/${encodeURIComponent(currentAuthor.sec_user_id)}`)
       const refreshedPost = data.posts.find((item) => item.aweme_id === post.aweme_id)
       setDetail(data)
@@ -462,6 +464,7 @@ export function DouyinPanel() {
 
   useEffect(() => {
     loadAuthors().catch((error) => setMessage(error instanceof Error ? error.message : String(error)))
+    api<CookieStatus>("/api/cookie-status").then(setCookieStatus).catch(() => undefined)
   }, [])
 
   useEffect(() => {
@@ -529,7 +532,16 @@ export function DouyinPanel() {
   return (
     <div className="grid gap-5">
       {message ? (
-        <div className="rounded-md border bg-card px-4 py-3 text-sm text-muted-foreground">{message}</div>
+        <StatusNotice
+          message={message}
+          tone={messageTone(message)}
+          onDismiss={() => setMessage("")}
+          action={messageTone(message) === "error" ? (
+            <Button variant="outline" size="sm" onClick={() => loadAuthors().catch((error) => setMessage(error instanceof Error ? error.message : String(error)))}>
+              重新加载
+            </Button>
+          ) : undefined}
+        />
       ) : null}
             <div className="grid gap-5">
               <Tabs
@@ -541,182 +553,143 @@ export function DouyinPanel() {
                 }}
                 className="space-y-5"
               >
-                <Card>
-                  <CardHeader className="gap-4">
-                    <div className="flex flex-col gap-3 xl:flex-row xl:items-start xl:justify-between">
-                      <div>
-                        <CardTitle>抖音素材工作台</CardTitle>
-                        <CardDescription>采集前置条件、作者列表、视频详情和转写沉淀都在这个入口内完成。</CardDescription>
-                      </div>
-                      <TabsList className="grid w-full grid-cols-2 md:w-auto md:grid-cols-4">
-                        <TabsTrigger value="search" className="gap-2">
+                <div className="overflow-x-auto border-b" aria-label="抖音采集功能">
+                      <TabsList className="h-auto w-max justify-start gap-5 rounded-none bg-transparent p-0">
+                        <TabsTrigger value="search" className="gap-2 rounded-none border-b border-transparent px-1 pb-3 pt-1 shadow-none data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:shadow-none">
                           <Search className="h-3.5 w-3.5" />
                           采集
                         </TabsTrigger>
-                        <TabsTrigger value="authors" className="gap-2">
+                        <TabsTrigger value="authors" className="gap-2 rounded-none border-b border-transparent px-1 pb-3 pt-1 shadow-none data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:shadow-none">
                           <UserRound className="h-3.5 w-3.5" />
                           本地博主
                         </TabsTrigger>
-                        <TabsTrigger value="videos" className="gap-2">
+                        <TabsTrigger value="videos" className="gap-2 rounded-none border-b border-transparent px-1 pb-3 pt-1 shadow-none data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:shadow-none">
                           <ListVideo className="h-3.5 w-3.5" />
-                          视列表
+                          视频列表
                         </TabsTrigger>
-                        <TabsTrigger value="detail" className="gap-2">
+                        <TabsTrigger value="detail" className="gap-2 rounded-none border-b border-transparent px-1 pb-3 pt-1 shadow-none data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:shadow-none">
                           <FileVideo className="h-3.5 w-3.5" />
-                          视详情
+                          视频详情
                         </TabsTrigger>
                       </TabsList>
-                    </div>
-                  </CardHeader>
-                </Card>
+                </div>
 
               <TabsContent value="search" className="mt-0">
-                <div className="grid gap-5 lg:grid-cols-[minmax(420px,560px)_1fr]">
-                  <div className="grid gap-5">
-                    <Card>
-                      <CardHeader>
-                        <CardTitle>抖音采集前置条件</CardTitle>
-                          <CardDescription>抖音 Cookie / 扩展 / 同步状态属于抖音采集的一部分，因此直接放在采集页内。</CardDescription>
-                      </CardHeader>
-                      <CardContent className="grid gap-5 xl:grid-cols-2">
-                        <Card className="border-dashed">
-                          <CardHeader className="flex-row items-start justify-between gap-4">
-                            <div>
-                              <CardTitle>Cookie 状态</CardTitle>
-                              <CardDescription>检查当前抖音 Cookie 是否能拉取博主作品列表。</CardDescription>
-                            </div>
-                            <Badge variant={cookieStatus?.ok ? "secondary" : "outline"}>
-                              {cookieStatus ? (cookieStatus.ok ? "正常" : "待处理") : "未知"}
-                            </Badge>
-                          </CardHeader>
-                          <CardContent className="space-y-4">
-                            <Button variant="outline" onClick={checkCookie} disabled={busy === "cookie"} className="gap-2">
-                              {busy === "cookie" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Cookie className="h-4 w-4" />}
-                              检查 Cookie
-                            </Button>
-                            {cookieStatus ? (
-                              <div className="space-y-3 rounded-md border bg-background p-3 text-sm">
-                                <div className={cookieStatus.ok ? "text-emerald-700" : "text-amber-700"}>{cookieStatus.message}</div>
-                                <div className="grid gap-2">
-                                  {cookieStatus.checks.map((check, index) => (
-                                    <div key={index} className="flex items-center justify-between gap-3 text-xs">
-                                      <span className="font-medium">{String(check.name)}</span>
-                                      <span className={check.ok ? "text-emerald-700" : "text-amber-700"}>{check.ok ? "OK" : "FAILED"}</span>
-                                    </div>
-                                  ))}
-                                </div>
-                                <div className="space-y-2 text-xs text-muted-foreground">
-                                  {cookieStatus.sync_state ? (
-                                    <div>
-                                      最近同步：{new Date(cookieStatus.sync_state.updated_at).toLocaleString("zh-CN")}，来源：{cookieStatus.sync_state.source}，指纹：{cookieStatus.sync_state.fingerprint}
-                                    </div>
-                                  ) : (
-                                      <div>尚未收到浏览器扩展同步。</div>
-                                  )}
-                                  <div className="break-all">Cookie 配置文件：{cookieStatus.config_path}</div>
-                                </div>
-                              </div>
-                            ) : null}
-                          </CardContent>
-                        </Card>
+                <div className="grid gap-5 lg:grid-cols-[minmax(420px,620px)_1fr]">
+                  <Card>
+                    <CardHeader>
+                      <div className="flex flex-wrap items-start justify-between gap-3">
+                        <div>
+                          <CardTitle>采集博主近期作品</CardTitle>
+                          <CardDescription>粘贴博主分享文本、短链或主页地址，保存作品列表后再筛选下载。</CardDescription>
+                        </div>
+                        <Badge variant={cookieStatus?.ok ? "secondary" : "outline"}>
+                          {cookieStatus?.ok ? "采集已就绪" : cookieStatus ? "需要登录" : "正在检查"}
+                        </Badge>
+                      </div>
+                    </CardHeader>
+                    <CardContent className="space-y-5">
+                      {cookieStatus && !cookieStatus.ok ? (
+                        <div className="flex flex-col gap-3 rounded-md border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950 sm:flex-row sm:items-center sm:justify-between">
+                          <div>
+                            <div className="font-medium">先完成一次抖音登录</div>
+                            <div className="mt-1 text-amber-800">打开专用浏览器并登录，返回这里即可开始采集。</div>
+                          </div>
+                          <Button onClick={() => openExtensionSetup("quick")} disabled={busy === "extension"} className="shrink-0 gap-2">
+                            {busy === "extension" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Puzzle className="h-4 w-4" />}
+                            打开登录浏览器
+                          </Button>
+                        </div>
+                      ) : null}
 
-                        <Card className="border-dashed">
-                          <CardHeader>
-                            <CardTitle>同步 Cookie</CardTitle>
-                            <CardDescription>扩展与同步配置和抖音采集强相关，因此不再放在全局设置里。</CardDescription>
-                          </CardHeader>
-                          <CardContent className="space-y-4">
-                            <Button onClick={() => openExtensionSetup("quick")} disabled={busy === "extension"} className="w-full gap-2">
-                              {busy === "extension" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Puzzle className="h-4 w-4" />}
-                              打开已加载插件的 Edge
-                            </Button>
-                            <Button
-                              variant="outline"
-                              onClick={() => openExtensionSetup("manual")}
-                              disabled={busy === "extension-manual"}
-                              className="w-full gap-2"
-                            >
-                              {busy === "extension-manual" ? <Loader2 className="h-4 w-4 animate-spin" /> : <ExternalLink className="h-4 w-4" />}
-                              手动安装到当前 Edge
-                            </Button>
-                            <div className="grid gap-3 rounded-md border bg-background p-3 text-sm">
-                              <div className="grid gap-1">
-                                <div className="text-xs font-medium text-muted-foreground">扩展盽</div>
-                                <div className="break-all font-mono text-xs">{extensionPath}</div>
-                              </div>
-                              {extensionSetup?.edge_profile ? (
-                                <div className="grid gap-1">
-                                  <div className="text-xs font-medium text-muted-foreground">独立 Edge 配置路径</div>
-                                  <div className="break-all font-mono text-xs">{extensionSetup.edge_profile}</div>
-                                </div>
-                              ) : null}
-                              <div className="grid gap-1">
-                                <div className="text-xs font-medium text-muted-foreground">Webhook 地址</div>
-                                <div className="flex gap-2">
-                                  <Input readOnly value={webhookUrl} className="font-mono text-xs" />
-                                  <Button variant="outline" size="icon" onClick={copyWebhookUrl} aria-label="复制 Webhook 地址">
-                                    <Copy className="h-4 w-4" />
-                                  </Button>
-                                </div>
-                              </div>
-                            </div>
-                            <div className="grid gap-2 text-sm text-muted-foreground">
-                              <div>1. 在这个采集页内完成抖音登录前置准备。</div>
-                              <div>2. 登录或刷新抖音后，扩展会把 Cookie 回写到当前 Webhook。</div>
-                              <div>3. 采集失败时优先回这里查状态，而不是去别的一级页。</div>
-                            </div>
-                          </CardContent>
-                        </Card>
-                      </CardContent>
-                    </Card>
-
-                    <Card>
-                      <CardHeader>
-                        <CardTitle>采集近公视 Metadata</CardTitle>
-                        <CardDescription>粘贴博主名片分享口令、短链，或用户主页 URL。默认只采集 metadata，作品页必须对当前抖音 Cookie 可见。</CardDescription>
-                      </CardHeader>
-                      <CardContent className="space-y-4">
+                      <label className="grid gap-1.5 text-sm">
+                        <span className="font-medium">博主分享内容或主页地址</span>
                         <Textarea
                           value={input}
                           onChange={(event) => setInput(event.target.value)}
-                          placeholder="长按复制此条消息，打开抖音搜索，查看 TA 的更多作品。https://v.douyin.com/..."
+                          placeholder="例如：https://v.douyin.com/..."
+                          className="min-h-28"
                         />
-                        <div className="grid gap-3 sm:grid-cols-[140px_1fr]">
+                      </label>
+                      <div className="grid gap-3 sm:grid-cols-[160px_1fr] sm:items-end">
+                        <label className="grid gap-1.5 text-sm">
+                          <span className="font-medium">最多采集</span>
                           <Input
                             type="number"
                             min={1}
                             max={100}
                             value={limit}
                             onChange={(event) => setLimit(Number(event.target.value))}
+                            aria-describedby="douyin-limit-help"
                           />
-                          <Button onClick={collect} disabled={busy === "collect"} className="gap-2">
-                            {busy === "collect" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Search className="h-4 w-4" />}
-                            拉取 Metadata
-                          </Button>
-                        </div>
-                      </CardContent>
-                    </Card>
-                  </div>
+                        </label>
+                        <Button onClick={collect} disabled={busy === "collect" || !input.trim()} className="gap-2">
+                          {busy === "collect" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Search className="h-4 w-4" />}
+                          采集作品信息
+                        </Button>
+                      </div>
+                      <p id="douyin-limit-help" className="text-xs text-muted-foreground">每次 1–100 条，只保存作品信息，不会自动下载视频。</p>
 
-                  <div className="grid gap-5">
-                    <div className="grid gap-5 md:grid-cols-3">
-                      <MetricCard label="本地博主" value={authors.length} icon={<UserRound className="h-4 w-4" />} />
-                      <MetricCard label="当前视频" value={posts.length} icon={<ListVideo className="h-4 w-4" />} />
-                      <MetricCard label="已下载" value={downloadedCount} icon={<ArrowDownToLine className="h-4 w-4" />} />
-                    </div>
-                    <Card>
-                      <CardHeader>
-                        <CardTitle>抖音素材流程</CardTitle>
-                        <CardDescription>使用当前 Cookie 的公开内容；先拉 metadata，再逐条筛选、下载、转写，最后进入统一选题池。</CardDescription>
-                      </CardHeader>
-                      <CardContent className="grid gap-3 md:grid-cols-4">
-                        <WorkflowMiniStep index="1" title="拉博主" detail="保存作品列表" />
-                        <WorkflowMiniStep index="2" title="挑视频" detail="按数据筛兴趣" />
-                        <WorkflowMiniStep index="3" title="下载转写" detail="只搬选中条目" />
-                        <WorkflowMiniStep index="4" title="进统一选题池" detail="等待生成目标稿" />
-                      </CardContent>
-                    </Card>
-                  </div>
+                      <details className="rounded-md border bg-background">
+                        <summary className="cursor-pointer px-4 py-3 text-sm font-medium">首次配置与采集诊断</summary>
+                        <div className="space-y-4 border-t p-4">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <Button variant="outline" onClick={checkCookie} disabled={busy === "cookie"} className="gap-2">
+                              {busy === "cookie" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Cookie className="h-4 w-4" />}
+                              重新检查登录状态
+                            </Button>
+                            <Button variant="outline" onClick={() => openExtensionSetup("manual")} disabled={busy === "extension-manual"} className="gap-2">
+                              {busy === "extension-manual" ? <Loader2 className="h-4 w-4 animate-spin" /> : <ExternalLink className="h-4 w-4" />}
+                              手动安装浏览器扩展
+                            </Button>
+                          </div>
+                          {cookieStatus ? (
+                            <div className="grid gap-2 text-sm">
+                              {cookieStatus.checks.map((check, index) => (
+                                <div key={index} className="flex items-center justify-between gap-3">
+                                  <span>{String(check.name)}</span>
+                                  <span className={check.ok ? "text-emerald-700" : "text-amber-700"}>{check.ok ? "正常" : "待处理"}</span>
+                                </div>
+                              ))}
+                            </div>
+                          ) : null}
+                          <details>
+                            <summary className="cursor-pointer text-xs text-muted-foreground">技术信息</summary>
+                            <div className="mt-3 grid gap-3 text-xs text-muted-foreground">
+                              <div className="break-all">扩展路径：<span className="font-mono">{extensionPath}</span></div>
+                              {extensionSetup?.edge_profile ? <div className="break-all">浏览器配置：<span className="font-mono">{extensionSetup.edge_profile}</span></div> : null}
+                              <div className="flex items-center gap-2">
+                                <span className="min-w-0 break-all font-mono">接收地址：{webhookUrl}</span>
+                                <Button variant="outline" size="icon" onClick={copyWebhookUrl} aria-label="复制接收地址"><Copy className="h-4 w-4" /></Button>
+                              </div>
+                              {cookieStatus?.sync_state ? <div>最近同步：{new Date(cookieStatus.sync_state.updated_at).toLocaleString("zh-CN")}</div> : null}
+                            </div>
+                          </details>
+                        </div>
+                      </details>
+                    </CardContent>
+                  </Card>
+
+                  <Card>
+                    <CardHeader>
+                      <CardTitle>当前素材库</CardTitle>
+                      <CardDescription>采集后从“本地博主”进入筛选，再按需下载和转写。</CardDescription>
+                    </CardHeader>
+                    <CardContent className="space-y-5">
+                      <dl className="grid grid-cols-3 divide-x rounded-md bg-muted/30 py-4 text-center">
+                        <div><dt className="text-xs text-muted-foreground">博主</dt><dd className="mt-1 text-2xl font-semibold">{authors.length}</dd></div>
+                        <div><dt className="text-xs text-muted-foreground">当前作品</dt><dd className="mt-1 text-2xl font-semibold">{posts.length}</dd></div>
+                        <div><dt className="text-xs text-muted-foreground">已下载</dt><dd className="mt-1 text-2xl font-semibold">{downloadedCount}</dd></div>
+                      </dl>
+                      <ol className="grid gap-3 text-sm">
+                        <WorkflowMiniStep index="1" title="采集博主" detail="保存近期作品信息" />
+                        <WorkflowMiniStep index="2" title="筛选作品" detail="结合互动数据挑选素材" />
+                        <WorkflowMiniStep index="3" title="下载与转写" detail="仅处理需要的作品" />
+                        <WorkflowMiniStep index="4" title="加入选题池" detail="跨平台继续生成内容" />
+                      </ol>
+                      {authors.length ? <Button variant="outline" onClick={() => { setDouyinView("authors"); syncDouyinHash("authors", selectedAuthorId, selectedPostId) }} className="w-full">查看本地博主</Button> : null}
+                    </CardContent>
+                  </Card>
                 </div>
               </TabsContent>
 
@@ -726,10 +699,11 @@ export function DouyinPanel() {
                 <div className="flex flex-col gap-3 xl:flex-row xl:items-start xl:justify-between">
                   <div>
                     <CardTitle>本地博主列表</CardTitle>
-                    <CardDescription>这些博主已在本地保存 metadata，可进入视频列表继续筛选和下载。</CardDescription>
+                    <CardDescription>这些博主已保存到本地，可进入作品列表继续筛选和下载。</CardDescription>
                   </div>
                   <div className="grid gap-2 sm:grid-cols-[minmax(240px,320px)_auto]">
-                    <div className="relative">
+                    <label className="relative">
+                      <span className="sr-only">搜索本地博主</span>
                       <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
                       <Input
                         value={authorQuery}
@@ -737,7 +711,7 @@ export function DouyinPanel() {
                         placeholder="搜索昵称、sec_user_id 或来源链接"
                         className="pl-9"
                       />
-                    </div>
+                    </label>
                     <div className="flex rounded-md border bg-background p-1">
                       <SortButton active={authorSort === "updated"} onClick={() => setAuthorSort("updated")}>
                         更新时间
@@ -819,7 +793,7 @@ export function DouyinPanel() {
                     <EmptyState title="没有匹配的博主" description="换昵称、sec_user_id 或来源链接关键词再试。" />
                   )
                 ) : (
-                  <EmptyState title="暂无本地博主" description="先在首页粘贴名片分享链接拉取 metadata。" />
+                  <EmptyState title="暂无本地博主" description="先到“采集”粘贴博主分享链接，保存近期作品信息。" />
                 )}
               </CardContent>
                 </Card>
@@ -830,7 +804,7 @@ export function DouyinPanel() {
               <CardHeader className="flex-row items-start justify-between gap-4">
                 <div>
                   <CardTitle>{currentAuthor?.nickname || "单博主视频列表"}</CardTitle>
-                  <CardDescription>{currentAuthor ? `${posts.length} 条本地 metadata` : "先从博主列表选择一个博主。"}</CardDescription>
+                  <CardDescription>{currentAuthor ? `${posts.length} 条本地作品信息` : "先从博主列表选择一个博主。"}</CardDescription>
                 </div>
                 {currentAuthor ? <Badge variant="outline">{currentAuthor.sec_user_id}</Badge> : null}
               </CardHeader>
@@ -979,15 +953,10 @@ function AuthorStat({ icon, label, value }: { icon: React.ReactNode; label: stri
 
 function WorkflowMiniStep({ index, title, detail }: { index: string; title: string; detail: string }) {
   return (
-    <div className="rounded-md border bg-background p-3">
-      <div className="flex items-center gap-2">
-        <span className="flex h-7 w-7 items-center justify-center rounded-md bg-primary text-xs font-semibold text-primary-foreground">
-          {index}
-        </span>
-        <span className="font-medium">{title}</span>
-      </div>
-      <div className="mt-2 text-sm text-muted-foreground">{detail}</div>
-    </div>
+    <li className="flex items-start gap-3">
+      <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-primary text-xs font-semibold text-primary-foreground">{index}</span>
+      <span><span className="block font-medium">{title}</span><span className="text-xs text-muted-foreground">{detail}</span></span>
+    </li>
   )
 }
 
@@ -1133,7 +1102,7 @@ function VideoDetail({
         { method: "POST", body: JSON.stringify({}) },
       )
       const targetName = "统一选题池"
-      const suffix = result.material?.has_transcript ? "，已包含口播转写。" : "，当前只包含 metadata，转写后可再次加入。"
+      const suffix = result.material?.has_transcript ? "，已包含口播转写。" : "，当前只有作品信息，转写后可再次加入。"
       setLabMessage(`已搬?{targetName}?{result.path || ""}${suffix}`)
     } catch (error) {
       setLabMessage(error instanceof Error ? error.message : String(error))

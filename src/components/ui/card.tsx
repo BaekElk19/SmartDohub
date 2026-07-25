@@ -15,10 +15,13 @@ const CardHeader = React.forwardRef<HTMLDivElement, React.HTMLAttributes<HTMLDiv
 )
 CardHeader.displayName = "CardHeader"
 
-const CardTitle = React.forwardRef<HTMLParagraphElement, React.HTMLAttributes<HTMLHeadingElement>>(
-  ({ className, ...props }, ref) => (
-    <h3 ref={ref} className={cn("text-base font-semibold leading-none tracking-normal", className)} {...props} />
-  ),
+type CardTitleProps = React.HTMLAttributes<HTMLHeadingElement> & { level?: 2 | 3 | 4 }
+
+const CardTitle = React.forwardRef<HTMLHeadingElement, CardTitleProps>(
+  ({ className, level = 2, ...props }, ref) => {
+    const Heading = `h${level}` as "h2" | "h3" | "h4"
+    return <Heading ref={ref} className={cn("text-base font-semibold leading-none tracking-normal", className)} {...props} />
+  },
 )
 CardTitle.displayName = "CardTitle"
 
