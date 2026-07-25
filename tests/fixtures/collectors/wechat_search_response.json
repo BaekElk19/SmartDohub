@@ -1,0 +1,28 @@
+{
+  "query": "Fixture Account",
+  "accounts": [
+    {
+      "fakeid": "fixture-account-5fab5f1d3efa",
+      "nickname": "Fixture Account",
+      "alias": "fixture_alias",
+      "signature": "Offline collector fixture",
+      "round_head_img": "https://media.invalid/fixture-avatar.png",
+      "service_type": 1,
+      "verify_status": 0,
+      "raw": {
+        "fakeid": "fixture-account-5fab5f1d3efa",
+        "nickname": "Fixture Account"
+      }
+    }
+  ],
+  "raw": {
+    "data": {
+      "list": [
+        {
+          "fakeid": "fixture-account-5fab5f1d3efa",
+          "nickname": "Fixture Account"
+        }
+      ]
+    }
+  }
+}

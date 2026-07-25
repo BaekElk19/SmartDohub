@@ -1,0 +1,49 @@
+{
+  "author": {
+    "sec_user_id": "fixture-douyin-account",
+    "nickname": "Fixture Creator",
+    "input": "https://www.douyin.com/user/fixture-douyin-account",
+    "resolved_url": "https://www.douyin.com/user/fixture-douyin-account",
+    "updated_at": "2026-01-02T03:04:05+00:00",
+    "post_count": 1
+  },
+  "posts": [
+    {
+      "aweme_id": "fixture-video-001",
+      "desc": "Offline collector fixture",
+      "create_time": 1767323045,
+      "author": {
+        "sec_uid": "fixture-douyin-account",
+        "nickname": "Fixture Creator"
+      },
+      "statistics": {
+        "digg_count": 12,
+        "comment_count": 3,
+        "share_count": 2,
+        "collect_count": 4
+      },
+      "video": {
+        "play_addr": {
+          "url_list": [
+            "https://media.invalid/fixture-video-001.mp4"
+          ]
+        }
+      }
+    }
+  ],
+  "author_dir": "data/authors/fixture-douyin-account",
+  "run_state": {
+    "last_run_at": "2026-01-02T03:04:05+00:00",
+    "limit": 30,
+    "page_size": 20,
+    "max_pages": 2,
+    "last_response": {
+      "has_more": false,
+      "max_cursor": 0,
+      "page": 1,
+      "item_count": 1,
+      "provider": "fixture",
+      "latency_ms": 1
+    }
+  }
+}

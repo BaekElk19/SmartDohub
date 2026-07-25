@@ -1,0 +1,51 @@
+{
+  "schema_version": 1,
+  "recorded_at": "2026-07-25T22:36:47.8041341+08:00",
+  "snapshot_hash": {
+    "algorithm": "sha256",
+    "manifest_format": "lowercase_file_sha256 + two spaces + slash_relative_path + newline, sorted by path",
+    "tool": "tools/hash-source-tree.ps1"
+  },
+  "collectors": {
+    "douyin": {
+      "url": "https://github.com/Evil0ctal/Douyin_TikTok_Download_API.git",
+      "license": "Apache-2.0",
+      "source_path": "vendor/Douyin_TikTok_Download_API-main",
+      "target_path": "server/collectors/douyin/upstream",
+      "upstream_commit": null,
+      "observed_remote_head": "42784ffc83a72a516bfe952153ad7e2a3998d16c",
+      "observed_remote_head_committed_at": "2025-10-12T15:30:31Z",
+      "integration_commit": null,
+      "snapshot_sha256": "e6673e3cbdf512c3fea6577c66f36158d13adf2833afa1554ce8aa5dccd2dec6",
+      "snapshot_files": 89,
+      "snapshot_excludes": [
+        ".git, virtual environments, caches, build output, logs",
+        ".env and credential/session/state files",
+        "databases and Python bytecode",
+        "config.yaml"
+      ],
+      "imported_at": null,
+      "local_patches": []
+    },
+    "wechat": {
+      "url": "https://github.com/tmwgsicp/wechat-download-api.git",
+      "license": "AGPL-3.0-only",
+      "source_path": "data/wechat_sidecar/wechat-download-api",
+      "target_path": "server/collectors/wechat/upstream",
+      "upstream_commit": null,
+      "observed_remote_head": "c9ac2250ec7b50415c2b17dd40d478fe57bcd545",
+      "observed_remote_head_committed_at": "2026-07-21T11:09:39+08:00",
+      "integration_commit": null,
+      "snapshot_sha256": "26a7ec11948b6be360b7f92420d46bd7a20646e5c4eb8cea68b87de4d5198031",
+      "snapshot_files": 56,
+      "snapshot_excludes": [
+        ".git, virtual environments, caches, build output, logs",
+        ".env and credential/session/state files",
+        "databases and Python bytecode",
+        "data directory"
+      ],
+      "imported_at": null,
+      "local_patches": []
+    }
+  }
+}

@@ -1,0 +1,30 @@
+{
+  "account": {
+    "fakeid": "fixture-account-5fab5f1d3efa",
+    "nickname": "Fixture Account",
+    "alias": "fixture_alias"
+  },
+  "article": {
+    "article_id": "fixture-article-001",
+    "title": "Offline WeChat Fixture",
+    "url": "https://mp.weixin.qq.com/s/fixture-article-001",
+    "digest": "Deterministic summary for collector tests.",
+    "author": "Fixture Author",
+    "cover": "https://media.invalid/fixture-cover.png",
+    "publish_time": 1767323045,
+    "item_show_type": 0,
+    "copyright_stat": 11,
+    "content_fetched": true,
+    "content_path": "articles/fixture-article-001/detail.json",
+    "plain_content_path": "articles/fixture-article-001/content.txt",
+    "fetched_at": "2026-01-02T03:04:05+00:00",
+    "raw": {
+      "title": "Offline WeChat Fixture"
+    }
+  },
+  "plain_text": "Fixture article body. No user or platform data is present.",
+  "detail": {
+    "title": "Offline WeChat Fixture",
+    "content_html": "<p>Fixture article body.</p>"
+  }
+}

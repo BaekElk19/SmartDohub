@@ -1,17 +1,36 @@
-# Third-party notices
+# SmartDohub notices
+
+SmartDohub is licensed under the GNU Affero General Public License version 3 only.
+The complete license text is available in `LICENSE`.
 
 ## Douyin_TikTok_Download_API
 
-- Path: `vendor/Douyin_TikTok_Download_API-main/`
-- Upstream: https://github.com/Evil0ctal/Douyin_TikTok_Download_API (or the vendored package README)
-- License: see `vendor/Douyin_TikTok_Download_API-main/LICENSE`
-- Used for: Douyin metadata collection and download helpers inside SmartDohub Creator OS
+- Upstream: https://github.com/Evil0ctal/Douyin_TikTok_Download_API
+- Current source snapshot: `vendor/Douyin_TikTok_Download_API-main/`
+- License: Apache License 2.0
+- License text: `third_party/licenses/douyin-APACHE-2.0.txt`
+- Snapshot SHA256: `e6673e3cbdf512c3fea6577c66f36158d13adf2833afa1554ce8aa5dccd2dec6`
+- Upstream commit: unknown; the snapshot does not match the observed remote HEAD
+- Observed remote HEAD: `42784ffc83a72a516bfe952153ad7e2a3998d16c`
+- SmartDohub use: Douyin metadata collection, parsing, signing, and download helpers
+- SmartDohub changes at this baseline: package exposure through `server/parts/01_core.py`; no Phase 0 runtime changes
 
-## wechat-download-api (optional sidecar)
+Apache-licensed files retain their upstream copyright and license notices. The
+Apache-2.0 terms continue to apply to those files inside the AGPL-covered combined
+work.
 
-- Installed at runtime under `data/wechat_sidecar/` (not tracked)
-- Upstream configured in server paths (`WECHAT_SIDECAR_REPO`)
-- Optional: WeChat article collection engine
+## wechat-download-api
+
+- Upstream: https://github.com/tmwgsicp/wechat-download-api
+- Current runtime snapshot: `data/wechat_sidecar/wechat-download-api/` (untracked)
+- Planned tracked source: `server/collectors/wechat/upstream/`
+- License: GNU Affero General Public License v3.0 only
+- License text: `third_party/licenses/wechat-AGPL-3.0-only.txt`
+- Snapshot SHA256: `26a7ec11948b6be360b7f92420d46bd7a20646e5c4eb8cea68b87de4d5198031`
+- Upstream commit: unknown; the snapshot does not match the observed remote HEAD
+- Observed remote HEAD: `c9ac2250ec7b50415c2b17dd40d478fe57bcd545`
+- SmartDohub use: WeChat authentication, account search, article collection, content parsing, and metrics
+- SmartDohub changes at this baseline: stdlib HTTP proxy and sidecar lifecycle integration; no Phase 0 runtime changes
 
 ## Whisper transcription adapter
 
