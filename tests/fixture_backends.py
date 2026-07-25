@@ -1,0 +1,88 @@
+from __future__ import annotations
+
+import copy
+import json
+from pathlib import Path
+from typing import Any
+
+
+FIXTURE_ROOT = Path(__file__).resolve().parent / "fixtures" / "collectors"
+
+
+def load_fixture(name: str) -> dict[str, Any]:
+    return json.loads((FIXTURE_ROOT / name).read_text(encoding="utf-8"))
+
+
+class DouyinFixtureBackend:
+    def __init__(self):
+        self.payload = load_fixture("douyin_collect_response.json")
+
+    async def check_cookie_status(self):
+        return {
+            "ok": True,
+            "checked_at": "2026-01-02T03:04:05+00:00",
+            "message": "fixture authenticated",
+        }
+
+    async def collect_author_metadata(self, account_id: str, limit: int):
+        payload = copy.deepcopy(self.payload)
+        payload["author"]["input"] = account_id
+        payload["posts"] = payload["posts"][:limit]
+        return payload
+
+    def get_post_detail(self, account_id: str, external_id: str):
+        post = copy.deepcopy(self.payload["posts"][0])
+        post["aweme_id"] = external_id
+        return {"author": self.payload["author"], "post": post}
+
+
+class WechatFixtureBackend:
+    def __init__(self, login_state: str = "success"):
+        self.search_payload = load_fixture("wechat_search_response.json")
+        self.article_payload = load_fixture("wechat_article_response.json")
+        self.login_state = login_state
+
+    async def wechat_status(self):
+        if self.login_state == "error":
+            raise RuntimeError("fixture transport error")
+        messages = {
+            "success": "fixture authenticated",
+            "expired": "fixture login expired",
+            "verify": "需要验证后继续",
+        }
+        ok = self.login_state == "success"
+        return {
+            "ok": ok,
+            "checked_at": "2026-01-02T03:04:05+00:00",
+            "message": messages[self.login_state],
+            "checks": [{"name": "login", "ok": ok, "status": self.login_state}],
+        }
+
+    async def search_wechat_accounts(self, query: str):
+        payload = copy.deepcopy(self.search_payload)
+        payload["query"] = query
+        return payload
+
+    async def collect_wechat_articles(self, body: dict[str, Any]):
+        payload = copy.deepcopy(self.article_payload)
+        return {
+            "account": payload["account"],
+            "articles": [payload["article"]][: int(body.get("limit") or 30)],
+            "run_state": {"last_run_at": "2026-01-02T03:04:05+00:00"},
+        }
+
+    async def fetch_wechat_article_content(self, account_id: str, article_id: str):
+        payload = copy.deepcopy(self.article_payload)
+        payload["article"]["article_id"] = article_id
+        return payload
+
+    async def refresh_wechat_account_metrics(self, account_id: str):
+        payload = copy.deepcopy(self.article_payload)
+        article = payload["article"]
+        article["metrics"] = {"views": 42, "likes": 7, "shares": 3}
+        return {
+            "account": payload["account"],
+            "articles": [article],
+            "metrics": {article["article_id"]: article["metrics"]},
+            "run_state": {"metrics_last_run_at": "2026-01-02T03:04:05+00:00"},
+        }

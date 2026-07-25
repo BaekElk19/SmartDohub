@@ -1,8 +1,8 @@
 ---
-current_phase: 1
-last_completed_phase: 0
-last_version: "1.1.0"
-last_commit: "67ba3fa265a2e09abe084d89300ded96b51be818"
+current_phase: 2
+last_completed_phase: 1
+last_version: "1.2.0"
+last_commit: "efb15c1e6fc27a6c5b24c555b55e86b2e3935659"
 branch: "refactor/collector-inline-v2"
 douyin_upstream_commit: null
 douyin_snapshot_sha256: "e6673e3cbdf512c3fea6577c66f36158d13adf2833afa1554ce8aa5dccd2dec6"
@@ -11,12 +11,14 @@ wechat_snapshot_sha256: "26a7ec11948b6be360b7f92420d46bd7a20646e5c4eb8cea68b87de
 tests_passed:
   - "L0: python -m compileall app.py server tools"
   - "L0: npm run build"
-  - "L3 baseline: tools/contract-smoke-l0.ps1"
+  - "L1/L2: python -m unittest discover -s tests -p test_*.py -v"
+  - "L3: tools/contract-smoke-l0.ps1"
+  - "L3: tools/contract-smoke-collectors.ps1"
 tests_skipped: []
 open_risks:
   - "Local source snapshots do not match observed upstream HEADs; upstream commits remain null"
 blocked_reason: ""
-next_action: "Phase 1 shared collector contracts and legacy adapters"
+next_action: "Phase 2 inline Douyin collector runtime"
 ---
 
 # Collector Inline Migration Progress
@@ -58,6 +60,15 @@ Provenance freeze:
 - Fixtures: fictional, deterministic collector API samples under `tests/fixtures/collectors/`
 - Runtime path changes: none
 - Baseline tests: L0 compile/build and existing L3 smoke passed
+
+### Phase 1 complete
+
+- Version: `1.2.0`
+- Shared API: typed collector models, capability discovery, structured unsupported errors
+- Runtime behavior: public APIs remain on legacy functions; registry defaults to `legacy`
+- Storage: raw payload snapshots use path confinement, per-path locks, temporary files and atomic replace
+- Deterministic verification: both channel adapters pass the same contract suite
+- HTTP verification: fixture-only server covers engine status, search, collection, content and metrics without reading credentials
 
 ## Resume condition
 

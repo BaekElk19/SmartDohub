@@ -1,0 +1,38 @@
+from __future__ import annotations
+
+import asyncio
+import tempfile
+import unittest
+from pathlib import Path
+
+from server.collectors.legacy import LegacyDouyinCollector
+from server.collectors.storage import CollectorStorage
+from tests.fixture_backends import DouyinFixtureBackend
+
+
+class DouyinCollectorTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.collector = LegacyDouyinCollector(DouyinFixtureBackend(), CollectorStorage(self.temp.name))
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def test_normalizes_author_post_statistics_and_download_url(self):
+        result = asyncio.run(self.collector.collect_account("https://www.douyin.com/user/fixture", 30))
+        item = result.items[0]
+        self.assertEqual("fixture-douyin-account", result.account.external_id)
+        self.assertEqual("fixture-video-001", item.external_id)
+        self.assertEqual(12, item.metrics["likes"])
+        self.assertEqual(4, item.metrics["collects"])
+        self.assertEqual("https://media.invalid/fixture-video-001.mp4", item.metrics["playback_url"])
+
+    def test_fetch_content_replays_local_detail(self):
+        item = asyncio.run(self.collector.collect_account("fixture", 1)).items[0]
+        fetched = asyncio.run(self.collector.fetch_content(item))
+        self.assertEqual("Offline collector fixture", fetched.content_text)
+        self.assertTrue(Path(fetched.raw_snapshot_path).is_file())
+
+
+if __name__ == "__main__":
+    unittest.main()
