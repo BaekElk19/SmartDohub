@@ -126,14 +126,29 @@ def wechat_article_sort_value(item: dict[str, Any]) -> float:
 
 def merge_wechat_articles(existing: list[dict[str, Any]], incoming: list[dict[str, Any]]) -> list[dict[str, Any]]:
     by_id = {str(item.get("article_id")): item for item in existing if item.get("article_id")}
+    by_msgid = {
+        msgid: str(item.get("article_id"))
+        for item in existing
+        for msgid in [wechat_metric_msgid(item)]
+        if msgid and item.get("article_id")
+    }
     for article in incoming:
-        old = by_id.get(str(article.get("article_id"))) or {}
+        incoming_id = str(article.get("article_id") or "")
+        msgid = wechat_metric_msgid(article)
+        existing_id = by_msgid.get(msgid) if msgid else ""
+        canonical_id = existing_id or incoming_id
+        old = by_id.get(canonical_id) or {}
+        merged = {**old, **article, "article_id": canonical_id}
+        if isinstance(old.get("raw"), dict) and isinstance(article.get("raw"), dict):
+            merged["raw"] = {**old["raw"], **article["raw"]}
         if old.get("content_fetched"):
-            article["content_fetched"] = True
-            article["content_path"] = old.get("content_path")
-            article["plain_content_path"] = old.get("plain_content_path")
-            article["content_fetched_at"] = old.get("content_fetched_at")
-        by_id[str(article["article_id"])] = {**old, **article}
+            merged["content_fetched"] = True
+            merged["content_path"] = old.get("content_path")
+            merged["plain_content_path"] = old.get("plain_content_path")
+            merged["content_fetched_at"] = old.get("content_fetched_at")
+        by_id[canonical_id] = merged
+        if msgid:
+            by_msgid[msgid] = canonical_id
     return sorted(
         by_id.values(),
         key=wechat_article_sort_value,
@@ -475,6 +490,25 @@ def normalize_wechat_metric_article(metric: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+async def resolve_wechat_article_source(fakeid: str, article: dict[str, Any]) -> dict[str, Any] | None:
+    msgid = wechat_metric_msgid(article)
+    if not msgid:
+        return None
+    payload = await collector_runtime.wechat_api_call(
+        "GET",
+        "/api/public/articles",
+        params={"fakeid": fakeid, "begin": 0, "count": 100},
+    )
+    incoming = [
+        normalize_wechat_article(item)
+        for item in extract_wechat_list(payload, ("list", "articles", "items", "app_msg_list"))
+    ]
+    return next(
+        (item for item in incoming if wechat_metric_msgid(item) == msgid and str(item.get("url") or "").strip()),
+        None,
+    )
+
+
 async def fetch_wechat_article_detail_metrics(
     client: httpx.AsyncClient,
     headers: dict[str, str],
@@ -718,7 +752,20 @@ async def fetch_wechat_article_content(fakeid: str, article_id: str) -> dict[str
     account_dir, article, articles = get_wechat_article_record(fakeid, article_id)
     url = str(article.get("url") or "").strip()
     if not url:
-        raise ValueError("这篇文章没有 URL，无法获取全文。")
+        resolved = await resolve_wechat_article_source(fakeid, article)
+        if resolved:
+            preserved_article_id = article.get("article_id")
+            preserved_metrics = article.get("metrics")
+            preserved_raw = article.get("raw") if isinstance(article.get("raw"), dict) else {}
+            article.update({
+                **resolved,
+                "article_id": preserved_article_id,
+                "metrics": preserved_metrics,
+                "raw": {**preserved_raw, **(resolved.get("raw") or {})},
+            })
+            url = str(article.get("url") or "").strip()
+        if not url:
+            raise ValueError("这篇后台表现记录尚未关联原文链接，最近 100 篇发布记录中也没有找到对应文章。")
     payload = await collector_runtime.wechat_api_call("POST", "/api/article", json_body={"url": url})
     data = unwrap_wechat_data(payload)
     detail = data if isinstance(data, dict) else {"raw": data}

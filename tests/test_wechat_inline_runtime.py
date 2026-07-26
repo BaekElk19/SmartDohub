@@ -44,6 +44,55 @@ class WechatInlineRuntimeTests(unittest.TestCase):
                 service.create_wechat_article_retro_sample("fixture-account-999db177c23e", "fixture-article")
         credentials.assert_called_once_with()
 
+    def test_url_less_metric_article_resolves_source_by_msgid(self):
+        metric_article = {
+            "article_id": "metric-placeholder",
+            "url": "",
+            "raw": {"aid": "2247483842_1", "source": "mp_backend"},
+        }
+        payload = {
+            "articles": [
+                {
+                    "aid": "2247483842_1",
+                    "title": "Fixture resolved article",
+                    "link": "https://mp.weixin.qq.com/s/fixture-resolved-article",
+                }
+            ]
+        }
+        with patch.object(service.collector_runtime, "wechat_api_call", return_value=payload) as api_call:
+            resolved = asyncio.run(service.resolve_wechat_article_source("fixture-account-999db177c23e", metric_article))
+        self.assertIsNotNone(resolved)
+        self.assertEqual("https://mp.weixin.qq.com/s/fixture-resolved-article", resolved["url"])
+        api_call.assert_called_once_with(
+            "GET",
+            "/api/public/articles",
+            params={"fakeid": "fixture-account-999db177c23e", "begin": 0, "count": 100},
+        )
+
+    def test_article_merge_reuses_metric_placeholder_by_msgid(self):
+        existing = [
+            {
+                "article_id": "metric-placeholder",
+                "title": "Fixture article",
+                "url": "",
+                "metrics": {"msgid": "2247483842_1", "read_count": 13},
+                "raw": {"aid": "2247483842_1", "source": "mp_backend"},
+            }
+        ]
+        incoming = [
+            {
+                "article_id": "url-derived-id",
+                "title": "Fixture article",
+                "url": "https://mp.weixin.qq.com/s/fixture-resolved-article",
+                "raw": {"aid": "2247483842_1", "link": "https://mp.weixin.qq.com/s/fixture-resolved-article"},
+            }
+        ]
+        merged = service.merge_wechat_articles(existing, incoming)
+        self.assertEqual(1, len(merged))
+        self.assertEqual("metric-placeholder", merged[0]["article_id"])
+        self.assertEqual("https://mp.weixin.qq.com/s/fixture-resolved-article", merged[0]["url"])
+        self.assertEqual(13, merged[0]["metrics"]["read_count"])
+
 
 if __name__ == "__main__":
     unittest.main()

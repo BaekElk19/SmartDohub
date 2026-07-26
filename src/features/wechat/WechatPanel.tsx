@@ -1087,10 +1087,10 @@ export function WechatPanel() {
               ) : null}
               {!selectedArticle.content_fetched ? (
                 <div className="flex flex-col gap-3 rounded-md border bg-muted/20 p-4 text-sm text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
-                  <span>当前只有文章索引和摘要。</span>
+                  <span>{selectedArticle.url ? "当前只有文章索引和摘要。" : "当前只有后台表现数据；获取全文时会先查找原文链接。"}</span>
                   <Button onClick={() => fetchWechatContent(selectedArticle)} disabled={busy === `wechat-fetch:${selectedArticle.article_id}` || !engineRunning} className="gap-2">
                     {busy === `wechat-fetch:${selectedArticle.article_id}` ? <Loader2 className="h-4 w-4 animate-spin" /> : <ArrowDownToLine className="h-4 w-4" />}
-                    获取全文
+                    {selectedArticle.url ? "获取全文" : "查找链接并获取全文"}
                   </Button>
                 </div>
               ) : null}
