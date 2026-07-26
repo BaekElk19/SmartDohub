@@ -69,7 +69,8 @@ class BaseLiveModel2(BaseModel):
     sec_user_id: str = ""
     version_code: str = "99.99.99"
     app_id: str = "1128"
-    msToken: str = TokenManager.gen_real_msToken()
+    # Model imports must not perform network requests before a live request is made.
+    msToken: str = TokenManager.gen_false_msToken()
 
 
 class BaseLoginModel(BaseModel):
