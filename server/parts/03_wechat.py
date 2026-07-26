@@ -546,7 +546,7 @@ async def fetch_wechat_backend_metrics(
     page_size: int = 50,
     detail_msgids: set[str] | None = None,
 ) -> dict[str, dict[str, Any]]:
-    creds = read_wechat_backend_credentials()
+    creds = collector_runtime.wechat_credentials()
     end_ts = int(time.time())
     begin_ts = end_ts - max(1, min(days, 1095)) * 86400
     headers = {
@@ -1031,7 +1031,7 @@ def annotate_wechat_retro_status(articles: list[dict[str, Any]]) -> list[dict[st
 
 
 def create_wechat_article_retro_sample(fakeid: str, article_id: str) -> dict[str, Any]:
-    creds = read_wechat_backend_credentials()
+    creds = collector_runtime.wechat_credentials()
     own_fakeid = str(creds.get("fakeid") or "").strip()
     if own_fakeid and own_fakeid != fakeid:
         raise ValueError("历史复盘只允许导入自己的文章。请先切换到当前后台登录的公众号。")
