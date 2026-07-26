@@ -2,9 +2,9 @@
 current_phase: 2
 last_completed_phase: 1
 last_version: "1.2.0"
-last_commit: "efb15c1e6fc27a6c5b24c555b55e86b2e3935659"
+last_commit: "172f257e03a195512e257fa00bb0050ac36837e4"
 branch: "refactor/collector-inline-v2"
-douyin_upstream_commit: null
+douyin_upstream_commit: "42784ffc83a72a516bfe952153ad7e2a3998d16c"
 douyin_snapshot_sha256: "e6673e3cbdf512c3fea6577c66f36158d13adf2833afa1554ce8aa5dccd2dec6"
 wechat_upstream_commit: null
 wechat_snapshot_sha256: "26a7ec11948b6be360b7f92420d46bd7a20646e5c4eb8cea68b87de4d5198031"
@@ -14,11 +14,16 @@ tests_passed:
   - "L1/L2: python -m unittest discover -s tests -p test_*.py -v"
   - "L3: tools/contract-smoke-l0.ps1"
   - "L3: tools/contract-smoke-collectors.ps1"
-tests_skipped: []
+  - "Phase 2 L0: bundled Python compileall and direct TypeScript/Vite build"
+  - "Phase 2 L1/L2: 15 deterministic offline tests"
+tests_skipped:
+  - "Phase 2 admin-runtime import: PowerShell runner cannot start"
+  - "Phase 2 current-process L3: cannot restart recorded SmartDohub PID 1256"
 open_risks:
-  - "Local source snapshots do not match observed upstream HEADs; upstream commits remain null"
-blocked_reason: ""
-next_action: "Phase 2 inline Douyin collector runtime"
+  - "Phase 0 local snapshot differs from the observed upstream HEAD; integration branch records the curated overlay"
+  - "Phase 2 is partial until administrator import and current-process HTTP smoke pass"
+blocked_reason: "managed sandbox cannot launch C:/Users/Administrator/AppData/Local/Microsoft/WindowsApps/pwsh.exe (CreateProcessAsUserW failed: 5)"
+next_action: "Restore local PowerShell execution, then run administrator import and Phase 2 L3 before entering Phase 3"
 ---
 
 # Collector Inline Migration Progress
@@ -69,6 +74,17 @@ Provenance freeze:
 - Storage: raw payload snapshots use path confinement, per-path locks, temporary files and atomic replace
 - Deterministic verification: both channel adapters pass the same contract suite
 - HTTP verification: fixture-only server covers engine status, search, collection, content and metrics without reading credentials
+
+### Phase 2 partial
+
+- Target version: `1.3.0`
+- Integration branch: `integration/douyin-upstream` at `0b1ec3387faeee2f0cb023adba2a62179a9fceaf`
+- Subtree: curated crawler, signing, models and transport code imported under `server/collectors/douyin/upstream/`
+- Runtime: Douyin defaults to inline with explicit `SMARTDOHUB_COLLECTOR_MODE=legacy` fallback; WeChat remains legacy
+- Credential migration: old YAML is read-only and copied atomically to `data/collectors/douyin/config.json`
+- Passed: compileall, frontend build and 15 offline contract/parity/storage tests
+- Pending gate: administrator-runtime upstream import and HTTP smoke against a restarted current-build service
+- Environment blocker: the managed sandbox cannot create the configured PowerShell process, so recorded PID `1256` cannot be replaced safely
 
 ## Resume condition
 
