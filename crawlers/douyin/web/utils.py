@@ -106,7 +106,16 @@ class TokenManager:
         }
 
         transport = httpx.HTTPTransport(retries=5)
-        with httpx.Client(transport=transport, proxies=cls.proxies) as client:
+        active_proxies = [value for value in cls.proxies.values() if value]
+        client_kwargs = {"transport": transport}
+        if active_proxies:
+            try:
+                client = httpx.Client(proxies=cls.proxies, **client_kwargs)
+            except TypeError:
+                client = httpx.Client(proxy=active_proxies[0], **client_kwargs)
+        else:
+            client = httpx.Client(**client_kwargs)
+        with client:
             try:
                 response = client.post(
                     cls.token_conf["url"], content=payload, headers=headers
