@@ -31,6 +31,7 @@ from provider_router import Provider, ProviderRouter
 
 from server.paths import *  # noqa: F403
 from server.errors import CheatApiError, DimensionMismatchError, api_error
+from server.collectors import runtime as collector_runtime
 from server.profiles import (  # noqa: F401
     PROFILE_ALIASES,
     CONTENT_PROFILES,

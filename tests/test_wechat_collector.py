@@ -7,7 +7,7 @@ from pathlib import Path
 
 from server.collectors.legacy import LegacyWechatCollector
 from server.collectors.storage import CollectorStorage
-from tests.fixture_backends import WechatFixtureBackend
+from tests.fixture_backends import WechatFixtureBackend, run_offline
 
 
 class WechatCollectorTests(unittest.TestCase):
@@ -22,14 +22,14 @@ class WechatCollectorTests(unittest.TestCase):
 
     def test_normalizes_search_article_content_and_metrics(self):
         collector = self.make_collector()
-        accounts = asyncio.run(collector.search_accounts("Fixture Account"))
+        accounts = run_offline(collector.search_accounts("Fixture Account"))
         self.assertEqual("fixture-account-5fab5f1d3efa", accounts[0].external_id)
-        result = asyncio.run(collector.collect_account(accounts[0].external_id, 30))
+        result = run_offline(collector.collect_account(accounts[0].external_id, 30))
         self.assertEqual("fixture-article-001", result.items[0].external_id)
-        fetched = asyncio.run(collector.fetch_content(result.items[0]))
+        fetched = run_offline(collector.fetch_content(result.items[0]))
         self.assertEqual("Fixture article body. No user or platform data is present.", fetched.content_text)
         self.assertEqual("<p>Fixture article body.</p>", fetched.content_html)
-        metrics = asyncio.run(collector.refresh_metrics(accounts[0].external_id))
+        metrics = run_offline(collector.refresh_metrics(accounts[0].external_id))
         self.assertEqual(42, metrics.items[0].metrics["views"])
         self.assertTrue(Path(metrics.raw_snapshot_path).is_file())
 

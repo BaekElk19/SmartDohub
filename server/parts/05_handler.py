@@ -125,7 +125,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json(read_llm_config())
                 return
             if parsed.path == "/api/cookie-status":
-                self.send_json(asyncio.run(check_cookie_status()))
+                inline_status = collector_runtime.douyin_cookie_status()
+                self.send_json(inline_status if inline_status is not None else asyncio.run(check_cookie_status()))
                 return
             if parsed.path.startswith("/api/transcribe/"):
                 job_id = unquote(parsed.path.split("/", 3)[3])
@@ -219,11 +220,11 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json(create_wechat_article_retro_sample(unquote(wechat_retro_match.group(1)), unquote(wechat_retro_match.group(2))), 201)
                 return
             if parsed.path == "/api/collect":
-                result = asyncio.run(collect_author_metadata(body.get("input", ""), body.get("limit", 30)))
+                result = asyncio.run(collector_runtime.collect_douyin(body.get("input", ""), body.get("limit", 30)))
                 self.send_json(result)
                 return
             if parsed.path == "/api/download":
-                result = asyncio.run(download_author_video(body.get("sec_user_id", ""), body.get("aweme_id", "")))
+                result = asyncio.run(collector_runtime.download_douyin(body.get("sec_user_id", ""), body.get("aweme_id", "")))
                 self.send_json(result)
                 return
             if parsed.path == "/api/transcribe":

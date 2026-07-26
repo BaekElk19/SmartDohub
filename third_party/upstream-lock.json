@@ -12,10 +12,10 @@
       "license": "Apache-2.0",
       "source_path": "vendor/Douyin_TikTok_Download_API-main",
       "target_path": "server/collectors/douyin/upstream",
-      "upstream_commit": null,
+      "upstream_commit": "42784ffc83a72a516bfe952153ad7e2a3998d16c",
       "observed_remote_head": "42784ffc83a72a516bfe952153ad7e2a3998d16c",
       "observed_remote_head_committed_at": "2025-10-12T15:30:31Z",
-      "integration_commit": null,
+      "integration_commit": "0b1ec3387faeee2f0cb023adba2a62179a9fceaf",
       "snapshot_sha256": "e6673e3cbdf512c3fea6577c66f36158d13adf2833afa1554ce8aa5dccd2dec6",
       "snapshot_files": 89,
       "snapshot_excludes": [
@@ -24,8 +24,16 @@
         "databases and Python bytecode",
         "config.yaml"
       ],
-      "imported_at": null,
-      "local_patches": []
+      "imported_at": "2026-07-26T00:45:00+08:00",
+      "local_patches": [
+        "crawlers/**/__init__.py: stable package boundaries for subtree import",
+        "crawlers/base_crawler.py and douyin/web/*.py: package-relative imports and httpx 0.27/0.28 compatibility",
+        "crawlers/douyin/web/config.yaml: empty credential template",
+        "crawlers/douyin/web/models.py: offline local msToken default at import",
+        "crawlers/douyin/web/utils.py: lazy optional QR dependency",
+        "crawlers/douyin/web/web_crawler.py: memory-only cookie update without logging",
+        "crawlers/utils/utils.py: lazy optional browser-cookie/resource dependencies"
+      ]
     },
     "wechat": {
       "url": "https://github.com/tmwgsicp/wechat-download-api.git",

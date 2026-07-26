@@ -14,9 +14,10 @@ from server.collectors.contracts import (
     public_dict,
 )
 from server.collectors.legacy import LegacyDouyinCollector, LegacyWechatCollector
+from server.collectors.douyin import DouyinCollector
 from server.collectors.registry import collector_mode, get_collector
 from server.collectors.storage import CollectorStorage
-from tests.fixture_backends import DouyinFixtureBackend, WechatFixtureBackend
+from tests.fixture_backends import DouyinFixtureBackend, WechatFixtureBackend, run_offline
 
 
 class CollectorContractTests(unittest.TestCase):
@@ -43,7 +44,7 @@ class CollectorContractTests(unittest.TestCase):
     def test_both_collectors_return_meaningful_collections_and_raw_snapshots(self):
         for collector in self.collectors:
             with self.subTest(channel=collector.channel):
-                result = asyncio.run(collector.collect_account(f"fixture-{collector.channel}-account", 10))
+                result = run_offline(collector.collect_account(f"fixture-{collector.channel}-account", 10))
                 self.assertEqual(collector.channel, result.channel)
                 self.assertTrue(result.account.external_id)
                 self.assertEqual(1, len(result.items))
@@ -55,26 +56,28 @@ class CollectorContractTests(unittest.TestCase):
         douyin = self.collectors[0]
         self.assertNotIn(Capability.SEARCH_ACCOUNTS, douyin.capabilities)
         with self.assertRaises(UnsupportedCapabilityError) as context:
-            asyncio.run(douyin.search_accounts("fixture"))
+            run_offline(douyin.search_accounts("fixture"))
         error = context.exception.to_dict()
         self.assertEqual("UNSUPPORTED_CAPABILITY", error["code"])
         self.assertEqual("douyin", error["channel"])
         self.assertEqual("search_accounts", error["capability"])
 
     def test_public_contract_serialization_does_not_embed_raw_credentials(self):
-        public = public_dict(asyncio.run(self.collectors[1].collect_account("fixture-account-5fab5f1d3efa", 10)))
+        public = public_dict(run_offline(self.collectors[1].collect_account("fixture-account-5fab5f1d3efa", 10)))
         serialized = str(public).lower()
         self.assertNotIn("cookie", serialized)
         self.assertNotIn("token", serialized)
         self.assertNotIn("password", serialized)
 
-    def test_registry_defaults_to_legacy_and_rejects_unavailable_inline(self):
+    def test_registry_uses_channel_phase_defaults_and_allows_legacy_fallback(self):
         with patch.dict(os.environ, {}, clear=True):
             self.assertEqual("legacy", collector_mode())
-            self.assertIsInstance(get_collector("douyin"), LegacyDouyinCollector)
+            self.assertEqual("inline", collector_mode(channel="douyin"))
+            self.assertIsInstance(get_collector("douyin"), DouyinCollector)
             self.assertIsInstance(get_collector("wechat"), LegacyWechatCollector)
+            self.assertIsInstance(get_collector("douyin", "legacy"), LegacyDouyinCollector)
         with self.assertRaisesRegex(RuntimeError, "not available"):
-            get_collector("douyin", "inline")
+            get_collector("wechat", "inline")
         with self.assertRaisesRegex(ValueError, "legacy.*inline"):
             collector_mode("unknown")
 

@@ -1738,10 +1738,13 @@ def get_post_detail(sec_user_id: str, aweme_id: str) -> dict[str, Any]:
         },
     }
     try:
-        provider_detail = asyncio.run(get_provider_router().call("video_detail", {
-            "aweme_id": aweme_id,
-            "url": post.get("url") or f"https://www.douyin.com/video/{aweme_id}",
-        }))
+        if collector_runtime.douyin_mode() == "inline":
+            provider_detail = asyncio.run(collector_runtime.douyin_provider_detail(aweme_id)) or {}
+        else:
+            provider_detail = asyncio.run(get_provider_router().call("video_detail", {
+                "aweme_id": aweme_id,
+                "url": post.get("url") or f"https://www.douyin.com/video/{aweme_id}",
+            }))
         detail["provider_detail"] = {
             "provider": provider_detail.get("_provider"),
             "latency_ms": provider_detail.get("_latency_ms"),
@@ -1751,11 +1754,14 @@ def get_post_detail(sec_user_id: str, aweme_id: str) -> dict[str, Any]:
         detail["provider_detail"] = {"error": str(exc)}
 
     try:
-        provider_comments = asyncio.run(get_provider_router().call("comments", {
-            "aweme_id": aweme_id,
-            "cursor": 0,
-            "count": 20,
-        }))
+        if collector_runtime.douyin_mode() == "inline":
+            provider_comments = asyncio.run(collector_runtime.douyin_provider_comments(aweme_id, 20)) or {}
+        else:
+            provider_comments = asyncio.run(get_provider_router().call("comments", {
+                "aweme_id": aweme_id,
+                "cursor": 0,
+                "count": 20,
+            }))
         detail["provider_comments"] = {
             "provider": provider_comments.get("_provider"),
             "latency_ms": provider_comments.get("_latency_ms"),

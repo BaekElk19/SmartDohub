@@ -216,6 +216,9 @@ def validate_douyin_cookie(cookie: str) -> None:
 
 
 def update_douyin_cookie(cookie: str, source: str = "webhook") -> dict[str, Any]:
+    inline_state = collector_runtime.update_douyin_cookie(cookie, source)
+    if inline_state is not None:
+        return inline_state
     ensure_imports()
     import yaml
 

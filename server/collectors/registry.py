@@ -5,6 +5,7 @@ import os
 from collections.abc import Callable
 
 from .contracts import Collector
+from .douyin import DouyinCollector
 from .legacy import LegacyDouyinCollector, LegacyWechatCollector
 
 
@@ -12,11 +13,14 @@ _VALID_MODES = {"legacy", "inline"}
 _FACTORIES: dict[tuple[str, str], Callable[[], Collector]] = {
     ("legacy", "douyin"): LegacyDouyinCollector,
     ("legacy", "wechat"): LegacyWechatCollector,
+    ("inline", "douyin"): DouyinCollector,
 }
+_DEFAULT_MODES = {"douyin": "inline", "wechat": "legacy"}
 
 
-def collector_mode(mode: str | None = None) -> str:
-    selected = (mode or os.environ.get("SMARTDOHUB_COLLECTOR_MODE") or "legacy").strip().lower()
+def collector_mode(mode: str | None = None, *, channel: str | None = None) -> str:
+    default = _DEFAULT_MODES.get(str(channel or "").strip().lower(), "legacy")
+    selected = (mode or os.environ.get("SMARTDOHUB_COLLECTOR_MODE") or default).strip().lower()
     if selected not in _VALID_MODES:
         raise ValueError("SMARTDOHUB_COLLECTOR_MODE must be 'legacy' or 'inline'.")
     return selected
@@ -30,7 +34,7 @@ def register_collector(mode: str, channel: str, factory: Callable[[], Collector]
 
 def get_collector(channel: str, mode: str | None = None) -> Collector:
     normalized_channel = channel.strip().lower()
-    selected_mode = collector_mode(mode)
+    selected_mode = collector_mode(mode, channel=normalized_channel)
     factory = _FACTORIES.get((selected_mode, normalized_channel))
     if factory is None:
         if selected_mode == "inline":

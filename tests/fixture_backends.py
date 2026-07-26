@@ -13,11 +13,22 @@ def load_fixture(name: str) -> dict[str, Any]:
     return json.loads((FIXTURE_ROOT / name).read_text(encoding="utf-8"))
 
 
+def run_offline(awaitable):
+    """Run a fixture coroutine that must complete without event-loop I/O."""
+    try:
+        awaitable.send(None)
+    except StopIteration as completed:
+        return completed.value
+    finally:
+        awaitable.close()
+    raise AssertionError("fixture coroutine attempted to suspend for I/O")
+
+
 class DouyinFixtureBackend:
     def __init__(self):
         self.payload = load_fixture("douyin_collect_response.json")
 
-    async def check_cookie_status(self):
+    def check_cookie_status(self):
         return {
             "ok": True,
             "checked_at": "2026-01-02T03:04:05+00:00",
@@ -36,13 +47,39 @@ class DouyinFixtureBackend:
         return {"author": self.payload["author"], "post": post}
 
 
+class DouyinFixtureCrawler:
+    def __init__(self):
+        self.payload = load_fixture("douyin_collect_response.json")
+
+    async def get_sec_user_id(self, raw_input: str):
+        return self.payload["author"]["sec_user_id"]
+
+    async def fetch_user_post_videos(self, account_id: str, cursor: int, count: int):
+        return {
+            "aweme_list": copy.deepcopy(self.payload["posts"][:count]),
+            "has_more": False,
+            "max_cursor": 0,
+        }
+
+    async def fetch_one_video(self, external_id: str):
+        post = copy.deepcopy(self.payload["posts"][0])
+        post["aweme_id"] = external_id
+        return {"aweme_detail": post}
+
+    async def fetch_post_comments(self, external_id: str, cursor: int, count: int):
+        return {"comments": [], "cursor": 0, "has_more": False}
+
+    async def get_douyin_headers(self):
+        return {"headers": {}}
+
+
 class WechatFixtureBackend:
     def __init__(self, login_state: str = "success"):
         self.search_payload = load_fixture("wechat_search_response.json")
         self.article_payload = load_fixture("wechat_article_response.json")
         self.login_state = login_state
 
-    async def wechat_status(self):
+    def wechat_status(self):
         if self.login_state == "error":
             raise RuntimeError("fixture transport error")
         messages = {
