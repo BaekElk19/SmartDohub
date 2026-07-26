@@ -1,5 +1,9 @@
 # SmartDohub — Creator OS
 
+Release candidate: `2.0.0-rc.1`. Both Douyin and WeChat collectors now run
+inline in the SmartDohub process; the former vendor/sidecar runtime paths are no
+longer part of the product runtime.
+
 Local **Creator OS** for multi-channel content research and dual closed loops:
 
 ```text
@@ -67,3 +71,19 @@ Douyin and WeChat collection both run inside the SmartDohub Python process throu
 `server/collectors/`. Installation does not download collector source, create a
 WeChat sidecar venv, start Uvicorn, or bind a second local port. Credentials and
 raw snapshots remain under gitignored `data/collectors/`.
+
+## Release candidate acceptance
+
+The repository and package pass the credential-free L0-L4 gates: compile,
+offline tests, production build, fixture HTTP contracts, current-build API
+smoke, package audit and isolated cold start. Before promoting this release
+candidate to `2.0.0`, complete the user-owned L5 checks with real platform
+accounts:
+
+- WeChat QR scan and `bizlogin`, account search, article list/content fetch and
+  fixture-account-090f1fa678fc metrics refresh
+- Douyin Cookie capture, content collection, detail/comments retrieval and
+  download URL behavior
+- Expired credentials, CAPTCHA and platform verification/error recovery
+
+Do not place real credentials in Git or in a release package.

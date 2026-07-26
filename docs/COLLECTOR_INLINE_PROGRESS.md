@@ -1,8 +1,8 @@
 ---
-current_phase: 6
-last_completed_phase: 5
-last_version: "1.6.0"
-last_commit: "f377d8ce8e03c0af04fdc97dd552d1d00368d137"
+current_phase: 7
+last_completed_phase: 6
+last_version: "2.0.0-rc.1"
+last_commit: "86baf9b6293cae8b7483db04c39b9687a0a28917"
 branch: "refactor/collector-inline-v2"
 douyin_upstream_commit: "42784ffc83a72a516bfe952153ad7e2a3998d16c"
 douyin_snapshot_sha256: "e6673e3cbdf512c3fea6577c66f36158d13adf2833afa1554ce8aa5dccd2dec6"
@@ -30,11 +30,14 @@ tests_passed:
   - "Phase 5 L1/L2: 20 deterministic offline tests"
   - "Phase 5 L3: full inline fixture HTTP contract and current-build API smoke"
   - "Phase 5 L4: cold-start/package/license/runtime-reference/sensitive-file checks"
-tests_skipped: []
+  - "Phase 6 L0-L4: compileall, 20 offline tests, production build, fixture/current-build HTTP smoke, tracked-file package audit and isolated cold start"
+tests_skipped:
+  - "L5: real WeChat QR/bizlogin, search/article/metrics and real Douyin Cookie/collection/detail/comments/download acceptance"
 open_risks:
   - "Phase 0 local snapshot differs from the observed upstream HEAD; integration branch records the curated overlay"
+  - "Real platforms may drift, expire credentials, require CAPTCHA or add verification; these remain Phase 7 user acceptance risks"
 blocked_reason: ""
-next_action: "Phase 6 release gate and 2.0.0-rc.1 local tag"
+next_action: "Phase 7 user completes L5 real-platform acceptance before 2.0.0"
 ---
 
 # Collector Inline Migration Progress
@@ -131,6 +134,16 @@ Provenance freeze:
 - Compatibility fix: inline Douyin normalization now preserves `metrics.playback_url` formerly added only by the legacy adapter
 - Passed: compile/build, 20 offline tests, full fixture HTTP contract, current-build L3 and L4 package/cold-start/static scans
 - Deferred: real QR login, real Cookie and online platform collection remain L5 user acceptance
+
+### Phase 6 complete
+
+- Version: `2.0.0-rc.1`
+- Release gate: the sole runtime path is inline; no partial phase or legacy runtime reference remains
+- Passed L0-L4: Python compile/import, 20 deterministic offline tests, production frontend build, fixture and current-build HTTP contract smoke, tracked-file package build, license/path/sensitive-content audit and isolated package cold start
+- Data boundary: existing user `data/` stayed outside Git and the package; migrated collector credentials and the retained WeChat sidecar archive were not deleted or rewritten
+- Delivery: `.tmp/SmartDohub-package.zip` is the credential-free local artifact; local annotated tag `v2.0.0-rc.1` marks the release candidate
+- L5 checklist: real WeChat QR/bizlogin, account search, article list/content, fixture-account-090f1fa678fc metrics; real Douyin Cookie, collection, detail/comments and download URL; expired credential/CAPTCHA/verification recovery
+- Deferred: L5 requires user-controlled real platform accounts and is the Phase 7 gate for formal `2.0.0`
 
 ## Resume condition
 
