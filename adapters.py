@@ -28,6 +28,7 @@ def normalize_post(item: dict[str, Any]) -> dict[str, Any]:
     duration_ms = video.get("duration")
     aweme_id = str(item.get("aweme_id") or item.get("video_id") or "")
     cover = _first_url(video.get("cover")) or _first_url(video.get("origin_cover"))
+    playback_url = _first_url(video.get("play_addr")) or _first_url(video.get("play_addr_265"))
     return {
         "aweme_id": aweme_id,
         "url": f"https://www.douyin.com/video/{aweme_id}" if aweme_id else "",
@@ -56,6 +57,7 @@ def normalize_post(item: dict[str, Any]) -> dict[str, Any]:
             if isinstance(tag, dict) and tag.get("hashtag_name")
         ],
         "cover": cover,
+        "playback_url": playback_url or "",
         "downloaded": False,
         "download_path": None,
         "fetched_at": _now_iso(),

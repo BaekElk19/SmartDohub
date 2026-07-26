@@ -48,20 +48,16 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json(public_wechat_config())
                 return
             if parsed.path == "/api/wechat/engine/status":
-                self.send_json(public_wechat_sidecar_status())
+                self.send_json(collector_runtime.wechat_engine_status())
                 return
             if parsed.path == "/api/wechat/engine/logs":
-                self.send_json(
-                    collector_runtime.wechat_engine_logs()
-                    if collector_runtime.wechat_mode() == "inline"
-                    else {"log_path": str(WECHAT_SIDECAR_LOG_PATH), "tail": tail_wechat_sidecar_log()}
-                )
+                self.send_json(collector_runtime.wechat_engine_logs())
                 return
             if parsed.path == "/api/wechat/status":
-                self.send_json(asyncio.run(wechat_status()))
+                self.send_json(asyncio.run(collector_runtime.wechat_status()))
                 return
             if parsed.path == "/api/wechat/login/qrcode":
-                response = asyncio.run(proxy_wechat_login_request(
+                response = asyncio.run(collector_runtime.wechat_login_request(
                     "GET",
                     "/api/login/getqrcode",
                     cookie_header=self.headers.get("Cookie", ""),
@@ -70,7 +66,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.relay_wechat_login_response(response)
                 return
             if parsed.path == "/api/wechat/login/scan":
-                response = asyncio.run(proxy_wechat_login_request(
+                response = asyncio.run(collector_runtime.wechat_login_request(
                     "GET",
                     "/api/login/scan",
                     cookie_header=self.headers.get("Cookie", ""),
@@ -167,14 +163,14 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json(public_wechat_config())
                 return
             if parsed.path == "/api/wechat/engine/start":
-                self.send_json(start_wechat_sidecar())
+                self.send_json(collector_runtime.start_wechat_engine())
                 return
             if parsed.path == "/api/wechat/engine/stop":
-                self.send_json(stop_wechat_sidecar())
+                self.send_json(collector_runtime.stop_wechat_engine())
                 return
             wechat_login_session_match = re.fullmatch(r"/api/wechat/login/session/([^/]+)", parsed.path)
             if wechat_login_session_match:
-                response = asyncio.run(proxy_wechat_login_request(
+                response = asyncio.run(collector_runtime.wechat_login_request(
                     "POST",
                     f"/api/login/session/{unquote(wechat_login_session_match.group(1))}",
                     cookie_header=self.headers.get("Cookie", ""),
@@ -182,7 +178,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.relay_wechat_login_response(response)
                 return
             if parsed.path == "/api/wechat/login/bizlogin":
-                response = asyncio.run(proxy_wechat_login_request(
+                response = asyncio.run(collector_runtime.wechat_login_request(
                     "POST",
                     "/api/login/bizlogin",
                     cookie_header=self.headers.get("Cookie", ""),

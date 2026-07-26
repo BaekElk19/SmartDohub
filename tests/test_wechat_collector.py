@@ -62,25 +62,14 @@ class WechatCollectorTests(unittest.TestCase):
         metrics = run_offline(collector.refresh_metrics("fixture-account-5fab5f1d3efa"))
         self.assertEqual(42, metrics.items[0].metrics["views"])
 
-    def test_legacy_credentials_copy_once_without_modifying_source(self):
-        legacy = self.root / "legacy" / ".credentials.json"
-        legacy.parent.mkdir(parents=True)
-        original = json.dumps(
-            {
-                "token": "fixture-query-76f1310fe76c-not-a-secret",
-                "cookie": "fixture_session=offline_only",
-                "fakeid": "fixture-account-5fab5f1d3efa",
-                "nickname": "Fixture Account",
-                "expire_time": 4102444800000,
-            },
-            ensure_ascii=False,
-        ).encode("utf-8")
-        legacy.write_bytes(original)
+    def test_credentials_round_trip_in_collector_storage(self):
         root = self.root / "collectors"
-        store = WechatCredentialStore(root=root, storage=CollectorStorage(root), legacy_json=legacy, legacy_env=self.root / "missing.env")
+        store = WechatCredentialStore(root=root, storage=CollectorStorage(root))
+        from server.collectors.wechat.auth import WechatCredentials
+
+        store.save(WechatCredentials("fixture-query-76f1310fe76c-not-a-secret", "fixture_session=offline_only", "fixture-account-5fab5f1d3efa", "Fixture Account", 4102444800000), "fixture")
         credentials = store.load()
         self.assertTrue(credentials.configured)
-        self.assertEqual(original, legacy.read_bytes())
         self.assertTrue(store.path.is_file())
         public = str(store.public_state()).lower()
         self.assertNotIn("fixture-query-76f1310fe76c", public)
@@ -114,7 +103,7 @@ class WechatCollectorTests(unittest.TestCase):
             return httpx.Response(404)
 
         root = self.root / "login-collectors"
-        store = WechatCredentialStore(root=root, storage=CollectorStorage(root), legacy_json=self.root / "missing.json", legacy_env=self.root / "missing.env")
+        store = WechatCredentialStore(root=root, storage=CollectorStorage(root))
         transport = httpx.MockTransport(handler)
         client = WechatClient(credentials=store, login_client_factory=lambda **kwargs: httpx.AsyncClient(transport=transport, **kwargs))
         session = asyncio.run(client.login_request("POST", "/api/login/session/session-1"))

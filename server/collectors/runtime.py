@@ -7,12 +7,8 @@ from typing import Any
 
 from .contracts import SourceItem
 from .douyin import DouyinCollector
-from .registry import collector_mode, get_collector
+from .registry import get_collector
 from .wechat import WechatCollector
-
-
-def douyin_mode() -> str:
-    return collector_mode(channel="douyin")
 
 
 def _douyin():
@@ -21,29 +17,21 @@ def _douyin():
 
 async def collect_douyin(raw_input: str, limit: int = 30) -> dict[str, Any]:
     collector = _douyin()
-    if isinstance(collector, DouyinCollector):
-        return await collector.collect_legacy_payload(raw_input, limit)
-    return await collector.backend.collect_author_metadata(raw_input, limit)
+    return await collector.collect_legacy_payload(raw_input, limit)
 
 
 async def download_douyin(account_id: str, external_id: str) -> dict[str, Any]:
     collector = _douyin()
-    if isinstance(collector, DouyinCollector):
-        return await collector.download_video(account_id, external_id)
-    return await collector.backend.download_author_video(account_id, external_id)
+    return await collector.download_video(account_id, external_id)
 
 
-def update_douyin_cookie(cookie: str, source: str) -> dict[str, Any] | None:
+def update_douyin_cookie(cookie: str, source: str) -> dict[str, Any]:
     collector = _douyin()
-    if isinstance(collector, DouyinCollector):
-        return collector.update_cookie(cookie, source)
-    return None
+    return collector.update_cookie(cookie, source)
 
 
-def douyin_cookie_status() -> dict[str, Any] | None:
+def douyin_cookie_status() -> dict[str, Any]:
     collector = _douyin()
-    if not isinstance(collector, DouyinCollector):
-        return None
     health = collector.health()
     state = collector.public_cookie_state()
     return {
@@ -61,20 +49,12 @@ def douyin_cookie_status() -> dict[str, Any] | None:
 
 async def douyin_provider_detail(external_id: str) -> dict[str, Any] | None:
     collector = _douyin()
-    if isinstance(collector, DouyinCollector):
-        return await collector.provider_detail(external_id)
-    return None
+    return await collector.provider_detail(external_id)
 
 
 async def douyin_provider_comments(external_id: str, count: int = 20) -> dict[str, Any] | None:
     collector = _douyin()
-    if isinstance(collector, DouyinCollector):
-        return await collector.provider_comments(external_id, count)
-    return None
-
-
-def wechat_mode() -> str:
-    return collector_mode(channel="wechat")
+    return await collector.provider_comments(external_id, count)
 
 
 def _wechat():
@@ -83,8 +63,6 @@ def _wechat():
 
 def wechat_engine_status(message: str | None = None) -> dict[str, Any]:
     collector = _wechat()
-    if not isinstance(collector, WechatCollector):
-        raise RuntimeError("Inline WeChat engine status requested in legacy mode.")
     health = collector.health()
     return {
         "installed": True,
@@ -117,8 +95,6 @@ def wechat_engine_logs() -> dict[str, Any]:
 
 async def wechat_status() -> dict[str, Any]:
     collector = _wechat()
-    if not isinstance(collector, WechatCollector):
-        raise RuntimeError("Inline WeChat status requested in legacy mode.")
     health = collector.health()
     auth = collector.auth_status()
     engine = wechat_engine_status()
@@ -150,8 +126,6 @@ async def wechat_api_call(
     json_body: dict[str, Any] | None = None,
 ) -> Any:
     collector = _wechat()
-    if not isinstance(collector, WechatCollector):
-        raise RuntimeError("Inline WeChat API dispatch requested in legacy mode.")
     params = params or {}
     json_body = json_body or {}
     if path == "/api/health":
@@ -231,6 +205,16 @@ async def wechat_login_request(
     json_body: dict[str, Any] | None = None,
 ):
     collector = _wechat()
-    if not isinstance(collector, WechatCollector):
-        raise RuntimeError("Inline WeChat login requested in legacy mode.")
     return await collector.login_request(method, path, cookie_header=cookie_header, params=params, json_body=json_body)
+
+
+def wechat_credentials() -> dict[str, Any]:
+    credentials = _wechat().client.credentials.load()
+    if not credentials.configured or credentials.expired:
+        raise ValueError("公众号后台未登录，请先扫码登录。")
+    return {
+        "token": credentials.token,
+        "cookie": credentials.cookie,
+        "fakeid": credentials.fakeid,
+        "nickname": credentials.nickname,
+    }

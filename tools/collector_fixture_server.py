@@ -5,24 +5,19 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
-import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
 
-ROOT = Path(__file__).resolve().parents[1]
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
-
 from server.collectors.contracts import public_dict
-from server.collectors.legacy import LegacyDouyinCollector, LegacyWechatCollector
+from server.collectors.douyin import DouyinCollector
 from server.collectors.storage import CollectorStorage
 from server.collectors.wechat import WechatCollector
-from tests.fixture_backends import DouyinFixtureBackend, WechatFixtureBackend, WechatFixtureClient
+from tests.fixture_backends import DouyinFixtureCrawler, WechatFixtureClient
 
 
 class FixtureHandler(BaseHTTPRequestHandler):
-    douyin: LegacyDouyinCollector
+    douyin: DouyinCollector
     wechat: object
     wechat_mode = "fixture"
 
@@ -83,16 +78,11 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--ready", type=Path, required=True)
     parser.add_argument("--storage", type=Path, required=True)
-    parser.add_argument("--wechat-inline-core", action="store_true")
     args = parser.parse_args()
     storage = CollectorStorage(args.storage)
-    FixtureHandler.douyin = LegacyDouyinCollector(DouyinFixtureBackend(), storage)
-    if args.wechat_inline_core:
-        FixtureHandler.wechat = WechatCollector(WechatFixtureClient(), storage)
-        FixtureHandler.wechat_mode = "fixture-inline"
-    else:
-        FixtureHandler.wechat = LegacyWechatCollector(WechatFixtureBackend(), storage)
-        FixtureHandler.wechat_mode = "fixture"
+    FixtureHandler.douyin = DouyinCollector(DouyinFixtureCrawler, storage, args.storage)
+    FixtureHandler.wechat = WechatCollector(WechatFixtureClient(), storage)
+    FixtureHandler.wechat_mode = "fixture-inline"
     server = ThreadingHTTPServer(("127.0.0.1", 0), FixtureHandler)
     args.ready.write_text(str(server.server_port), encoding="utf-8")
     server.serve_forever()

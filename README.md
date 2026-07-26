@@ -36,8 +36,8 @@ Open http://127.0.0.1:8765
 | `scripts/` | no (except `.gitkeep`) | User draft scripts |
 | `src/` | yes | Official React UI |
 | `static/` | yes (legacy) | Fallback static UI only |
-| `server/` | yes | Backend modules (stdlib HTTP) |
-| `vendor/` | yes | Third-party integrations (see `NOTICE.md`) |
+| `server/` | yes | Backend modules and both tracked inline collectors |
+| `third_party/` | yes | License texts and machine-readable upstream locks |
 
 ## Architecture
 
@@ -58,5 +58,12 @@ In Settings → Cookie sync, open the dedicated Edge window with the local sniff
 Extension path:
 
 ```text
-vendor/Douyin_TikTok_Download_API-main/chrome-cookie-sniffer
+tools/douyin-cookie-sniffer
 ```
+
+## Inline collectors
+
+Douyin and WeChat collection both run inside the SmartDohub Python process through
+`server/collectors/`. Installation does not download collector source, create a
+WeChat sidecar venv, start Uvicorn, or bind a second local port. Credentials and
+raw snapshots remain under gitignored `data/collectors/`.

@@ -1,59 +1,4 @@
 # part 01_core.py
-def ensure_imports() -> None:
-    sys.path.insert(0, str(VENDORED_API))
-
-
-def get_provider_router() -> ProviderRouter:
-    global PROVIDER_ROUTER
-    if PROVIDER_ROUTER is not None:
-        return PROVIDER_ROUTER
-
-    ensure_imports()
-    from crawlers.douyin.web.web_crawler import DouyinWebCrawler
-    from crawlers.hybrid.hybrid_crawler import HybridCrawler
-
-    douyin_web = DouyinWebCrawler()
-    hybrid = HybridCrawler()
-
-    async def author_posts(args: dict[str, Any]) -> dict[str, Any]:
-        return await douyin_web.fetch_user_post_videos(
-            str(args["sec_user_id"]),
-            int(args.get("cursor") or 0),
-            int(args.get("count") or 20),
-        )
-
-    async def video_detail_web(args: dict[str, Any]) -> dict[str, Any]:
-        return await douyin_web.fetch_one_video(str(args["aweme_id"]))
-
-    async def video_detail_hybrid(args: dict[str, Any]) -> dict[str, Any]:
-        url = str(args.get("url") or f"https://www.douyin.com/video/{args['aweme_id']}")
-        return await hybrid.hybrid_parsing_single_video(url, minimal=True)
-
-    async def comments(args: dict[str, Any]) -> dict[str, Any]:
-        return await douyin_web.fetch_video_comments(
-            str(args["aweme_id"]),
-            int(args.get("cursor") or 0),
-            int(args.get("count") or 20),
-        )
-
-    PROVIDER_ROUTER = ProviderRouter({
-        "author_posts": [
-            Provider("web_user_post", author_posts, smart_adapters.adapt_author_posts, "author_posts"),
-        ],
-        "video_detail": [
-            Provider("web_post_detail", video_detail_web, smart_adapters.adapt_video_detail_web, "video_detail"),
-            Provider("hybrid", video_detail_hybrid, smart_adapters.adapt_video_detail_hybrid, "video_detail"),
-        ],
-        "comments": [
-            Provider("web_comment", comments, smart_adapters.adapt_comments, "comments"),
-        ],
-        "download_parse": [
-            Provider("hybrid", video_detail_hybrid, smart_adapters.adapt_download_parse, "download_parse"),
-        ],
-    })
-    return PROVIDER_ROUTER
-
-
 def extract_first_url(text: str) -> str | None:
     match = re.search(r"https?://[^\s，。；,;]+", text or "")
     return match.group(0).rstrip("，。；,;") if match else None
@@ -216,39 +161,7 @@ def validate_douyin_cookie(cookie: str) -> None:
 
 
 def update_douyin_cookie(cookie: str, source: str = "webhook") -> dict[str, Any]:
-    inline_state = collector_runtime.update_douyin_cookie(cookie, source)
-    if inline_state is not None:
-        return inline_state
-    ensure_imports()
-    import yaml
-
-    cookie = (cookie or "").strip()
-    validate_douyin_cookie(cookie)
-
-    config = yaml.safe_load(DOUYIN_COOKIE_CONFIG.read_text(encoding="utf-8"))
-    config["TokenManager"]["douyin"]["headers"]["Cookie"] = cookie
-    DOUYIN_COOKIE_CONFIG.write_text(
-        yaml.safe_dump(config, allow_unicode=True, sort_keys=False, width=10_000),
-        encoding="utf-8",
-    )
-
-    module_name = "crawlers.douyin.web.web_crawler"
-    if module_name in sys.modules:
-        sys.modules[module_name].config["TokenManager"]["douyin"]["headers"]["Cookie"] = cookie
-    if PROVIDER_ROUTER is not None:
-        PROVIDER_ROUTER.reset_dead_cache()
-
-    state = {
-        "service": "douyin",
-        "source": source,
-        "updated_at": now_iso(),
-        "cookie_length": len(cookie),
-        "fingerprint": cookie_fingerprint(cookie),
-        "config_path": str(DOUYIN_COOKIE_CONFIG),
-    }
-    COOKIE_SYNC_STATE.parent.mkdir(parents=True, exist_ok=True)
-    COOKIE_SYNC_STATE.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
-    return state
+    return collector_runtime.update_douyin_cookie(cookie, source)
 
 
 def find_edge_executable() -> str:

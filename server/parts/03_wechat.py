@@ -1,414 +1,23 @@
 # part 03_wechat.py
 def read_wechat_config() -> dict[str, Any]:
     saved = read_json(WECHAT_CONFIG_PATH, {})
-    state = read_json(WECHAT_SIDECAR_STATE_PATH, {})
-    base_url = (
-        os.environ.get("SMARTDOHUB_WECHAT_API_BASE")
-        or state.get("base_url")
-        or saved.get("base_url")
-        or "http://127.0.0.1:5000"
-    )
     timeout = float(saved.get("timeout") or os.environ.get("SMARTDOHUB_WECHAT_API_TIMEOUT") or "45")
-    return {
-        "base_url": str(base_url).strip().rstrip("/"),
-        "timeout": max(5, min(180, timeout)),
-        "config_path": str(WECHAT_CONFIG_PATH),
-    }
+    return {"mode": "inline", "timeout": max(5, min(180, timeout)), "config_path": str(WECHAT_CONFIG_PATH)}
 
 
 def update_wechat_config(body: dict[str, Any]) -> dict[str, Any]:
     current = read_json(WECHAT_CONFIG_PATH, {})
-    if "base_url" in body:
-        base_url = str(body.get("base_url") or "").strip().rstrip("/")
-        if not base_url.startswith(("http://", "https://")):
-            raise ValueError("公众号引擎内部地址必须以 http:// 或 https:// 开头。")
-        current["base_url"] = base_url
     if "timeout" in body:
-        try:
-            current["timeout"] = max(5, min(180, float(body.get("timeout") or 45)))
-        except Exception:
-            current["timeout"] = 45
+        current["timeout"] = max(5, min(180, float(body.get("timeout") or 45)))
+    current.pop("base_url", None)
+    current.pop("port", None)
     WECHAT_CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
     WECHAT_CONFIG_PATH.write_text(json.dumps(current, ensure_ascii=False, indent=2), encoding="utf-8")
     return read_wechat_config()
 
 
 def public_wechat_config() -> dict[str, Any]:
-    config = read_wechat_config()
-    return {
-        "managed": True,
-        "timeout": config["timeout"],
-        "config_path": config["config_path"],
-    }
-
-
-def append_wechat_sidecar_log(message: str) -> None:
-    WECHAT_SIDECAR_ROOT.mkdir(parents=True, exist_ok=True)
-    with WECHAT_SIDECAR_LOG_PATH.open("a", encoding="utf-8", errors="replace") as handle:
-        handle.write(f"\n[{datetime.now().isoformat(timespec='seconds')}] {message}\n")
-
-
-def read_wechat_sidecar_state() -> dict[str, Any]:
-    return read_json(WECHAT_SIDECAR_STATE_PATH, {})
-
-
-def write_wechat_sidecar_state(update: dict[str, Any]) -> dict[str, Any]:
-    WECHAT_SIDECAR_ROOT.mkdir(parents=True, exist_ok=True)
-    state = {**read_wechat_sidecar_state(), **update, "updated_at": now_iso()}
-    WECHAT_SIDECAR_STATE_PATH.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
-    return state
-
-
-def is_pid_running(pid: int | None) -> bool:
-    if not pid:
-        return False
-    try:
-        os.kill(int(pid), 0)
-        return True
-    except PermissionError:
-        return True
-    except Exception:
-        return False
-
-
-def is_tcp_port_open(port: int) -> bool:
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
-        sock.settimeout(0.25)
-        return sock.connect_ex(("127.0.0.1", int(port))) == 0
-
-
-def pick_wechat_sidecar_port() -> int:
-    state = read_wechat_sidecar_state()
-    configured = read_json(WECHAT_CONFIG_PATH, {})
-    candidates: list[int] = []
-    for value in (state.get("port"), configured.get("port"), 5000):
-        try:
-            port = int(value)
-        except Exception:
-            continue
-        if 1024 <= port <= 65535 and port not in candidates:
-            candidates.append(port)
-    for port in candidates:
-        if not is_tcp_port_open(port):
-            return port
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
-        sock.bind(("127.0.0.1", 0))
-        return int(sock.getsockname()[1])
-
-
-def wechat_sidecar_python() -> Path:
-    if os.name == "nt":
-        return WECHAT_SIDECAR_VENV / "Scripts" / "python.exe"
-    return WECHAT_SIDECAR_VENV / "bin" / "python"
-
-
-def run_wechat_setup_command(args: list[str], cwd: Path | None = None) -> None:
-    append_wechat_sidecar_log("$ " + " ".join(args))
-    WECHAT_SIDECAR_LOG_PATH.parent.mkdir(parents=True, exist_ok=True)
-    with WECHAT_SIDECAR_LOG_PATH.open("a", encoding="utf-8", errors="replace") as log:
-        result = subprocess.run(
-            args,
-            cwd=str(cwd or APP_ROOT),
-            stdout=log,
-            stderr=subprocess.STDOUT,
-            text=True,
-            timeout=600,
-        )
-    if result.returncode != 0:
-        raise RuntimeError(f"公众号引擎准备失败，命令退出码 {result.returncode}。请查看日志：{WECHAT_SIDECAR_LOG_PATH}")
-
-
-def ensure_wechat_sidecar_source() -> None:
-    if WECHAT_SIDECAR_SOURCE.exists():
-        return
-    git = shutil.which("git")
-    WECHAT_SIDECAR_ROOT.mkdir(parents=True, exist_ok=True)
-    clone_error = ""
-    if git:
-        try:
-            run_wechat_setup_command([git, "clone", "--depth", "1", WECHAT_SIDECAR_REPO, str(WECHAT_SIDECAR_SOURCE)], WECHAT_SIDECAR_ROOT)
-            return
-        except Exception as exc:
-            clone_error = str(exc)
-            append_wechat_sidecar_log(f"git 下载失败，改用 zip 下载：{exc}")
-    else:
-        clone_error = "未找到 git。"
-        append_wechat_sidecar_log("未找到 git，改用 zip 下载。")
-    try:
-        download_wechat_sidecar_archive()
-    except Exception as exc:
-        raise RuntimeError(f"公众号引擎自动下载失败。git：{clone_error}；zip：{exc}") from exc
-
-
-def download_wechat_sidecar_archive() -> None:
-    archive_path = WECHAT_SIDECAR_ROOT / "wechat-download-api.zip"
-    extract_root = WECHAT_SIDECAR_ROOT / "_extract"
-    for candidate in (archive_path, extract_root):
-        if candidate.exists():
-            if candidate.is_dir():
-                shutil.rmtree(candidate)
-            else:
-                candidate.unlink()
-
-    last_error = ""
-    for url in WECHAT_SIDECAR_ARCHIVES:
-        try:
-            append_wechat_sidecar_log(f"下载公众号引擎 zip：{url}")
-            with httpx.Client(timeout=120, follow_redirects=True) as client:
-                response = client.get(url)
-            response.raise_for_status()
-            archive_path.write_bytes(response.content)
-            break
-        except Exception as exc:
-            last_error = str(exc)
-            append_wechat_sidecar_log(f"zip 下载失败：{exc}")
-    else:
-        raise RuntimeError(last_error or "zip 下载失败。")
-
-    extract_root.mkdir(parents=True, exist_ok=True)
-    with zipfile.ZipFile(archive_path) as archive:
-        archive.extractall(extract_root)
-    source_candidates = [
-        item for item in extract_root.iterdir()
-        if item.is_dir() and ((item / "app.py").exists() or (item / "requirements.txt").exists())
-    ]
-    if not source_candidates:
-        raise RuntimeError("zip 包里没有找到可启动的公众号引擎源码。")
-    source = source_candidates[0]
-    if WECHAT_SIDECAR_SOURCE.exists():
-        shutil.rmtree(WECHAT_SIDECAR_SOURCE)
-    shutil.move(str(source), str(WECHAT_SIDECAR_SOURCE))
-    if archive_path.exists():
-        archive_path.unlink()
-    if extract_root.exists():
-        shutil.rmtree(extract_root)
-    append_wechat_sidecar_log(f"公众号引擎源码已准备：{WECHAT_SIDECAR_SOURCE}")
-
-
-def ensure_wechat_sidecar_env() -> Path:
-    ensure_wechat_sidecar_source()
-    python_bin = wechat_sidecar_python()
-    if not python_bin.exists():
-        run_wechat_setup_command([sys.executable, "-m", "venv", str(WECHAT_SIDECAR_VENV)], WECHAT_SIDECAR_ROOT)
-
-    requirements = WECHAT_SIDECAR_SOURCE / "requirements.txt"
-    needs_install = requirements.exists() and (
-        not WECHAT_SIDECAR_INSTALL_STAMP.exists()
-        or requirements.stat().st_mtime > WECHAT_SIDECAR_INSTALL_STAMP.stat().st_mtime
-    )
-    if needs_install:
-        run_wechat_setup_command([str(python_bin), "-m", "pip", "install", "-r", str(requirements)], WECHAT_SIDECAR_SOURCE)
-        WECHAT_SIDECAR_INSTALL_STAMP.write_text(now_iso(), encoding="utf-8")
-    return python_bin
-
-
-def find_wechat_sidecar_command(python_bin: Path, port: int) -> list[str]:
-    candidates = ("app.py", "main.py", "server.py", "run.py")
-    for name in candidates:
-        if (WECHAT_SIDECAR_SOURCE / name).exists():
-            return [str(python_bin), name]
-    return [str(python_bin), "-m", "uvicorn", "app:app", "--host", "127.0.0.1", "--port", str(port)]
-
-
-def tail_wechat_sidecar_log(max_chars: int = 6000) -> str:
-    if not WECHAT_SIDECAR_LOG_PATH.exists():
-        return ""
-    data = WECHAT_SIDECAR_LOG_PATH.read_text(encoding="utf-8", errors="replace")
-    return redact_wechat_internal_details(data[-max_chars:])
-
-
-def redact_wechat_internal_details(text: str) -> str:
-    text = re.sub(r"https?://127\.0\.0\.1:\d+", "内部公众号引擎地址", text)
-    text = re.sub(r"https?://localhost:\d+", "内部公众号引擎地址", text)
-    text = re.sub(r"(?i)(port|端口)\s*[:= ]+\d+", r"\1: 内部端口", text)
-    return text
-
-
-def wechat_sidecar_status(check_health: bool = True) -> dict[str, Any]:
-    if collector_runtime.wechat_mode() == "inline":
-        return collector_runtime.wechat_engine_status()
-    state = read_wechat_sidecar_state()
-    config = read_wechat_config()
-    pid = int(state.get("pid") or 0) if str(state.get("pid") or "").isdigit() else None
-    pid_running = is_pid_running(pid)
-    installed = WECHAT_SIDECAR_SOURCE.exists()
-    base_url = str(state.get("base_url") or config.get("base_url") or "http://127.0.0.1:5000").rstrip("/")
-    port = int(state.get("port") or urlparse(base_url).port or 5000)
-    reachable = False
-    health_error = ""
-    if check_health:
-        try:
-            with httpx.Client(timeout=2.5, follow_redirects=True) as client:
-                response = client.get(f"{base_url}/api/health")
-            reachable = response.status_code < 500
-            if not reachable:
-                health_error = f"HTTP {response.status_code}"
-        except Exception as exc:
-            health_error = str(exc)
-    running = bool(pid_running or reachable)
-    status = "running" if running else ("installed" if installed else "missing")
-    message = "公众号引擎运行中。" if running else ("公众号引擎已安装但未启动。" if installed else "公众号引擎未安装，点击启动后会自动下载并准备。")
-    if health_error and installed and not running:
-        message = f"公众号引擎未响应：{health_error}"
-    return {
-        "installed": installed,
-        "running": running,
-        "managed": bool(pid_running),
-        "status": status,
-        "pid": pid if pid_running else None,
-        "port": port,
-        "source_path": str(WECHAT_SIDECAR_SOURCE),
-        "log_path": str(WECHAT_SIDECAR_LOG_PATH),
-        "base_url": base_url,
-        "health_ok": reachable,
-        "health_error": health_error,
-        "message": message,
-        "updated_at": state.get("updated_at"),
-    }
-
-
-def public_wechat_sidecar_status(status: dict[str, Any] | None = None) -> dict[str, Any]:
-    status = status or wechat_sidecar_status()
-    public = {
-        "installed": bool(status.get("installed")),
-        "running": bool(status.get("running")),
-        "managed": bool(status.get("managed")),
-        "status": status.get("status") or ("running" if status.get("running") else "missing"),
-        "message": status.get("message") or "",
-        "health_ok": bool(status.get("health_ok")),
-        "health_error": redact_wechat_internal_details(str(status.get("health_error") or "")),
-        "log_path": status.get("log_path") or str(WECHAT_SIDECAR_LOG_PATH),
-        "updated_at": status.get("updated_at"),
-        "mode": status.get("mode") or "legacy",
-        "pid": status.get("pid"),
-        "port": status.get("port"),
-    }
-    if status.get("log_tail"):
-        public["log_tail"] = redact_wechat_internal_details(str(status.get("log_tail") or ""))
-    return public
-
-
-def start_wechat_sidecar() -> dict[str, Any]:
-    if collector_runtime.wechat_mode() == "inline":
-        return collector_runtime.start_wechat_engine()
-    status = wechat_sidecar_status(check_health=True)
-    if status["running"]:
-        return public_wechat_sidecar_status(status)
-
-    try:
-        python_bin = ensure_wechat_sidecar_env()
-        port = pick_wechat_sidecar_port()
-        base_url = f"http://127.0.0.1:{port}"
-        command = find_wechat_sidecar_command(python_bin, port)
-        env = os.environ.copy()
-        env.update({
-            "HOST": "127.0.0.1",
-            "PORT": str(port),
-            "SERVER_PORT": str(port),
-            "SITE_URL": base_url,
-            "FLASK_RUN_HOST": "127.0.0.1",
-            "FLASK_RUN_PORT": str(port),
-            "SMARTDOHUB_WECHAT_MANAGED": "1",
-        })
-        WECHAT_SIDECAR_ROOT.mkdir(parents=True, exist_ok=True)
-        append_wechat_sidecar_log("启动公众号引擎：" + " ".join(command))
-        log_handle = WECHAT_SIDECAR_LOG_PATH.open("a", encoding="utf-8", errors="replace")
-        creationflags = subprocess.CREATE_NO_WINDOW if os.name == "nt" and hasattr(subprocess, "CREATE_NO_WINDOW") else 0
-        process = subprocess.Popen(
-            command,
-            cwd=str(WECHAT_SIDECAR_SOURCE),
-            env=env,
-            stdout=log_handle,
-            stderr=subprocess.STDOUT,
-            text=True,
-            creationflags=creationflags,
-        )
-        write_wechat_sidecar_state({
-            "pid": process.pid,
-            "port": port,
-            "base_url": base_url,
-            "command": command,
-            "source_path": str(WECHAT_SIDECAR_SOURCE),
-            "log_path": str(WECHAT_SIDECAR_LOG_PATH),
-        })
-        current = read_json(WECHAT_CONFIG_PATH, {})
-        current["base_url"] = base_url
-        current["port"] = port
-        WECHAT_CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
-        WECHAT_CONFIG_PATH.write_text(json.dumps(current, ensure_ascii=False, indent=2), encoding="utf-8")
-        time.sleep(2)
-        status = wechat_sidecar_status(check_health=True)
-        if not status["running"]:
-            status["message"] = "公众号引擎启动后未响应，请查看启动日志。"
-            status["log_tail"] = tail_wechat_sidecar_log(2000)
-        return public_wechat_sidecar_status(status)
-    except Exception as exc:
-        append_wechat_sidecar_log(f"启动失败：{exc}")
-        return public_wechat_sidecar_status({
-            **wechat_sidecar_status(check_health=False),
-            "status": "error",
-            "running": False,
-            "message": str(exc),
-            "log_tail": tail_wechat_sidecar_log(3000),
-        })
-
-
-def stop_wechat_sidecar() -> dict[str, Any]:
-    if collector_runtime.wechat_mode() == "inline":
-        return collector_runtime.stop_wechat_engine()
-    state = read_wechat_sidecar_state()
-    pid = int(state.get("pid") or 0) if str(state.get("pid") or "").isdigit() else None
-    if pid and is_pid_running(pid):
-        append_wechat_sidecar_log(f"停止公众号引擎 PID {pid}")
-        if os.name == "nt":
-            subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        else:
-            os.kill(pid, 15)
-    write_wechat_sidecar_state({"pid": None, "stopped_at": now_iso()})
-    return public_wechat_sidecar_status(wechat_sidecar_status(check_health=True))
-
-
-async def call_wechat_api(method: str, path: str, *, params: dict[str, Any] | None = None, json_body: dict[str, Any] | None = None) -> Any:
-    if collector_runtime.wechat_mode() == "inline":
-        return await collector_runtime.wechat_api_call(method, path, params=params, json_body=json_body)
-    config = read_wechat_config()
-    base_url = str(config["base_url"])
-    url = f"{base_url}{path if path.startswith('/') else '/' + path}"
-    async with httpx.AsyncClient(timeout=float(config["timeout"]), follow_redirects=True) as client:
-        response = await client.request(method.upper(), url, params=params, json=json_body)
-    if response.status_code >= 400:
-        raise ValueError(f"公众号引擎 HTTP {response.status_code}: {response.text[:500]}")
-    content_type = response.headers.get("content-type", "")
-    if "application/json" in content_type:
-        return response.json()
-    try:
-        return response.json()
-    except Exception:
-        return {"text": response.text}
-
-
-async def proxy_wechat_login_request(
-    method: str,
-    path: str,
-    *,
-    cookie_header: str = "",
-    params: dict[str, Any] | None = None,
-    json_body: dict[str, Any] | None = None,
-) -> httpx.Response:
-    if collector_runtime.wechat_mode() == "inline":
-        return await collector_runtime.wechat_login_request(
-            method,
-            path,
-            cookie_header=cookie_header,
-            params=params,
-            json_body=json_body,
-        )
-    config = read_wechat_config()
-    base_url = str(config["base_url"])
-    url = f"{base_url}{path if path.startswith('/') else '/' + path}"
-    headers = {"Cookie": cookie_header} if cookie_header else {}
-    async with httpx.AsyncClient(timeout=float(config["timeout"]), follow_redirects=True) as client:
-        return await client.request(method.upper(), url, params=params, json=json_body, headers=headers)
+    return {**read_wechat_config(), "managed": False}
 
 
 def unwrap_wechat_data(payload: Any) -> Any:
@@ -418,48 +27,6 @@ def unwrap_wechat_data(payload: Any) -> Any:
         if "result" in payload and isinstance(payload.get("result"), (dict, list)):
             return payload["result"]
     return payload
-
-
-async def wechat_status() -> dict[str, Any]:
-    if collector_runtime.wechat_mode() == "inline":
-        return await collector_runtime.wechat_status()
-    config = read_wechat_config()
-    engine = wechat_sidecar_status(check_health=True)
-    status: dict[str, Any] = {
-        "ok": False,
-        "managed": True,
-        "checked_at": now_iso(),
-        "checks": [],
-        "engine": public_wechat_sidecar_status(engine),
-    }
-    if not engine.get("running"):
-        status["checks"].append({"name": "engine", "ok": False, "error": "公众号引擎未启动。"})
-        status["message"] = "公众号引擎未启动。请先点击“启动引擎”。"
-        return status
-
-    try:
-        health = await call_wechat_api("GET", "/api/health")
-        status["checks"].append({"name": "health", "ok": True, "data": health})
-    except Exception as exc:
-        status["checks"].append({"name": "health", "ok": False, "error": str(exc)})
-
-    try:
-        admin = await call_wechat_api("GET", "/api/admin/status")
-        status["admin_status"] = admin
-        admin_data = unwrap_wechat_data(admin)
-        is_expired = bool(admin_data.get("isExpired")) if isinstance(admin_data, dict) else False
-        status["checks"].append({"name": "login", "ok": not is_expired, "data": admin})
-    except Exception as exc:
-        status["checks"].append({"name": "login", "ok": False, "error": str(exc)})
-
-    status["ok"] = bool(status["checks"]) and all(item.get("ok") for item in status["checks"])
-    status["engine"] = public_wechat_sidecar_status(wechat_sidecar_status(check_health=False))
-    status["message"] = (
-        "公众号引擎可用，登录状态可用于公众号搜索和文章获取。"
-        if status["ok"]
-        else "公众号引擎未启动，或微信公众平台登录已过期。"
-    )
-    return status
 
 
 def normalize_wechat_account(item: dict[str, Any]) -> dict[str, Any]:
@@ -494,7 +61,7 @@ async def search_wechat_accounts(query: str) -> dict[str, Any]:
     query = query.strip()
     if not query:
         raise ValueError("请输入公众号名称关键词。")
-    payload = await call_wechat_api("GET", "/api/public/searchbiz", params={"query": query})
+    payload = await collector_runtime.wechat_api_call("GET", "/api/public/searchbiz", params={"query": query})
     accounts = [normalize_wechat_account(item) for item in extract_wechat_list(payload, ("list", "accounts", "items"))]
     return {"query": query, "accounts": accounts, "raw": payload}
 
@@ -675,7 +242,7 @@ async def collect_wechat_articles(body: dict[str, Any]) -> dict[str, Any]:
     params: dict[str, Any] = {"fakeid": fakeid, "begin": begin, "count": count}
     if keyword:
         params["keyword"] = keyword
-    payload = await call_wechat_api("GET", "/api/public/articles", params=params)
+    payload = await collector_runtime.wechat_api_call("GET", "/api/public/articles", params=params)
     incoming = [normalize_wechat_article(item) for item in extract_wechat_list(payload, ("list", "articles", "items", "app_msg_list"))]
 
     account_dir = safe_wechat_account_dir(fakeid)
@@ -866,39 +433,6 @@ def normalize_wechat_jump_rows(rows: Any) -> list[dict[str, Any]]:
             }
         )
     return normalized
-
-
-def read_wechat_backend_credentials() -> dict[str, Any]:
-    if collector_runtime.wechat_mode() == "inline":
-        collector = collector_runtime._wechat()
-        credentials = collector.client.credentials.load()
-        if not credentials.configured or credentials.expired:
-            raise ValueError("公众号后台未登录，请先扫码登录。")
-        return {
-            "token": credentials.token,
-            "cookie": credentials.cookie,
-            "fakeid": credentials.fakeid,
-            "nickname": credentials.nickname,
-        }
-    credentials_path = WECHAT_SIDECAR_SOURCE / "data" / ".credentials.json"
-    creds = read_json(credentials_path, {})
-    if not creds:
-        env_path = WECHAT_SIDECAR_SOURCE / ".env"
-        if env_path.exists():
-            values: dict[str, str] = {}
-            for line in env_path.read_text(encoding="utf-8", errors="ignore").splitlines():
-                if "=" in line and not line.strip().startswith("#"):
-                    key, value = line.split("=", 1)
-                    values[key.strip()] = value.strip().strip('"').strip("'")
-            creds = {
-                "token": values.get("WECHAT_TOKEN", ""),
-                "cookie": values.get("WECHAT_COOKIE", ""),
-                "fakeid": values.get("WECHAT_FAKEID", ""),
-                "nickname": values.get("WECHAT_NICKNAME", ""),
-            }
-    if not creds.get("token") or not creds.get("cookie"):
-        raise ValueError("公众号后台未登录，请先扫码登录。")
-    return creds
 
 
 def wechat_metric_msgid(article: dict[str, Any]) -> str:
@@ -1136,12 +670,12 @@ async def fetch_wechat_backend_metrics(
     return metrics
 
 
-async def refresh_wechat_account_metrics_direct(fakeid: str) -> dict[str, Any]:
+async def refresh_wechat_account_metrics(fakeid: str) -> dict[str, Any]:
     account_dir = safe_wechat_account_dir(fakeid)
     if not account_dir.exists():
         raise FileNotFoundError("WeChat account not found")
     account_meta = read_json(account_dir / "account_metadata.json", {"fakeid": fakeid})
-    creds = read_wechat_backend_credentials()
+    creds = collector_runtime.wechat_credentials()
     own_fakeid = str(creds.get("fakeid") or "").strip()
     if own_fakeid and own_fakeid != fakeid:
         raise ValueError("当前后台登录态只允许刷新自己的公众号表现数据。")
@@ -1180,36 +714,12 @@ async def refresh_wechat_account_metrics_direct(fakeid: str) -> dict[str, Any]:
     return {"account": account_meta, "articles": articles, "run_state": run_state, "metrics": metrics_by_msgid}
 
 
-async def refresh_wechat_account_metrics(fakeid: str) -> dict[str, Any]:
-    if collector_runtime.wechat_mode() == "inline":
-        collector = collector_runtime._wechat()
-        result = await collector.refresh_metrics(fakeid)
-        return {
-            "account": read_json(safe_wechat_account_dir(fakeid) / "account_metadata.json", {"fakeid": fakeid}),
-            "articles": [
-                {
-                    "article_id": item.external_id,
-                    "title": item.title,
-                    "url": item.source_url,
-                    "author": item.author,
-                    "publish_time": item.published_at,
-                    "metrics": item.metrics,
-                }
-                for item in result.items
-            ],
-            "run_state": {"metrics_last_run_at": result.refreshed_at},
-            "metrics": result.metadata.get("metrics") or {},
-            "raw_snapshot_path": result.raw_snapshot_path,
-        }
-    return await refresh_wechat_account_metrics_direct(fakeid)
-
-
 async def fetch_wechat_article_content(fakeid: str, article_id: str) -> dict[str, Any]:
     account_dir, article, articles = get_wechat_article_record(fakeid, article_id)
     url = str(article.get("url") or "").strip()
     if not url:
         raise ValueError("这篇文章没有 URL，无法获取全文。")
-    payload = await call_wechat_api("POST", "/api/article", json_body={"url": url})
+    payload = await collector_runtime.wechat_api_call("POST", "/api/article", json_body={"url": url})
     data = unwrap_wechat_data(payload)
     detail = data if isinstance(data, dict) else {"raw": data}
     title = str(detail.get("title") or article.get("title") or "未命名文章")
@@ -1300,7 +810,7 @@ async def import_wechat_article_url(body: dict[str, Any]) -> dict[str, Any]:
         None,
     )
 
-    payload = await call_wechat_api("POST", "/api/article", json_body={"url": url})
+    payload = await collector_runtime.wechat_api_call("POST", "/api/article", json_body={"url": url})
     data = unwrap_wechat_data(payload)
     detail = data if isinstance(data, dict) else {"raw": data}
     plain_text = article_plain_text_from_payload(payload)

@@ -24,7 +24,8 @@
 | `templates/` | yes | Distributable prompts/rubrics/profiles (Phase 6) |
 | `data/` | **no** (except `.gitkeep`) | User runtime: cookies, llm config, prompts overrides, caches |
 | `scripts/` | **no** (except `.gitkeep`) | User draft scripts |
-| `vendor/` | yes | Third-party integrations (Douyin download API, etc.) |
+| `server/` | yes | Backend modules, registry and tracked Douyin/WeChat inline collectors |
+| `third_party/` | yes | Upstream locks and complete license texts |
 | `_private_archive/` | no | Local private content (gitignored) |
 
 ## Key API (content loop)
@@ -37,6 +38,21 @@
 | POST | `/api/cheat/retro` | requires `target_form` |
 | GET | `/api/cheat/profiles` | dual profiles |
 | GET | `/api/authors` | Douyin authors |
+
+## Collector runtime
+
+```text
+React UI
+  -> SmartDohub stdlib HTTP API (:8765)
+  -> server.collectors.registry
+  -> DouyinCollector / WechatCollector
+  -> tracked curated upstream modules
+  -> data/collectors (credentials, raw snapshots, state)
+```
+
+There is one runtime implementation per channel. WeChat has no sidecar process,
+venv, download step or localhost proxy. Engine start/stop routes are compatibility
+status operations for the in-process collector.
 
 ## Source of truth docs
 

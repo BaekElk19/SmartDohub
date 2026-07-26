@@ -6,14 +6,15 @@ The complete license text is available in `LICENSE`.
 ## Douyin_TikTok_Download_API
 
 - Upstream: https://github.com/Evil0ctal/Douyin_TikTok_Download_API
-- Current source snapshot: `vendor/Douyin_TikTok_Download_API-main/`
+- Tracked curated source: `server/collectors/douyin/upstream/`
+- Cookie extension: `tools/douyin-cookie-sniffer/`
 - License: Apache License 2.0
 - License text: `third_party/licenses/douyin-APACHE-2.0.txt`
 - Snapshot SHA256: `e6673e3cbdf512c3fea6577c66f36158d13adf2833afa1554ce8aa5dccd2dec6`
-- Upstream commit: unknown; the snapshot does not match the observed remote HEAD
-- Observed remote HEAD: `42784ffc83a72a516bfe952153ad7e2a3998d16c`
+- Imported upstream base: `42784ffc83a72a516bfe952153ad7e2a3998d16c`
+- Integration commit: `a36d76002afdb5aa4832e4145a1f087208cba3c6`
 - SmartDohub use: Douyin metadata collection, parsing, signing, and download helpers
-- SmartDohub changes at this baseline: package exposure through `server/parts/01_core.py`; no Phase 0 runtime changes
+- SmartDohub changes: package-relative imports, offline model defaults, optional dependency isolation, secret-safe Cookie handling and httpx 0.27/0.28 compatibility
 
 Apache-licensed files retain their upstream copyright and license notices. The
 Apache-2.0 terms continue to apply to those files inside the AGPL-covered combined
@@ -22,7 +23,7 @@ work.
 ## wechat-download-api
 
 - Upstream: https://github.com/tmwgsicp/wechat-download-api
-- Phase 0 runtime snapshot: `data/wechat_sidecar/wechat-download-api/` (untracked, retained for fallback)
+- Phase 0 runtime snapshot: `data/wechat_sidecar/wechat-download-api/` (untracked user-retained archive; not a runtime fallback)
 - Tracked curated source: `server/collectors/wechat/upstream/`
 - License: GNU Affero General Public License v3.0 only
 - License text: `third_party/licenses/wechat-AGPL-3.0-only.txt`

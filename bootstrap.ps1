@@ -31,7 +31,7 @@ function Copy-IfMissing([string]$Source, [string]$Dest) {
 }
 
 # Runtime dirs
-New-Item -ItemType Directory -Force -Path data, data/prompts, data/rubrics, data/predictions, scripts | Out-Null
+New-Item -ItemType Directory -Force -Path data, data/collectors, data/prompts, data/rubrics, data/predictions, scripts | Out-Null
 if (-not (Test-Path data/.gitkeep)) { New-Item -ItemType File data/.gitkeep | Out-Null }
 if (-not (Test-Path scripts/.gitkeep)) { New-Item -ItemType File scripts/.gitkeep | Out-Null }
 

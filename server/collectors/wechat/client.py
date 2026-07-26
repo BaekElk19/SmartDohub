@@ -56,7 +56,7 @@ class WechatClient:
         if provider is None:
             from server import service
 
-            provider = service.refresh_wechat_account_metrics_direct
+            provider = service.refresh_wechat_account_metrics
         return await provider(account_id)
 
     @staticmethod

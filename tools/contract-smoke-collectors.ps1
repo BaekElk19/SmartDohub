@@ -1,5 +1,3 @@
-param([switch]$WechatInlineCore)
-
 $ErrorActionPreference = "Stop"
 
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
@@ -18,13 +16,7 @@ function Assert-True {
 }
 
 try {
-  $serverArgs = @(
-    "tools/collector_fixture_server.py",
-    "--ready", $readyPath,
-    "--storage", $storagePath
-  )
-  if ($WechatInlineCore) { $serverArgs += "--wechat-inline-core" }
-  $process = Start-Process -FilePath "python" -ArgumentList $serverArgs -WorkingDirectory $repoRoot -PassThru -WindowStyle Hidden -RedirectStandardOutput $stdoutPath -RedirectStandardError $stderrPath
+  $process = Start-Process -FilePath "python" -ArgumentList @("-m", "tools.collector_fixture_server", "--ready", $readyPath, "--storage", $storagePath) -WorkingDirectory $repoRoot -PassThru -WindowStyle Hidden -RedirectStandardOutput $stdoutPath -RedirectStandardError $stderrPath
 
   $deadline = [DateTime]::UtcNow.AddSeconds(15)
   while (-not (Test-Path -LiteralPath $readyPath)) {
@@ -38,7 +30,7 @@ try {
   $port = [int](Get-Content -LiteralPath $readyPath -Raw)
   $base = "http://127.0.0.1:$port"
   $engine = Invoke-RestMethod "$base/api/wechat/engine/status"
-  $expectedMode = if ($WechatInlineCore) { "fixture-inline" } else { "fixture" }
+  $expectedMode = "fixture-inline"
   Assert-True ($engine.running -and $engine.mode -eq $expectedMode) "engine status contract failed"
 
   $search = Invoke-RestMethod "$base/api/wechat/search?query=Fixture%20Account"

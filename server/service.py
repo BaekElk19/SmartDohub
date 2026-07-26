@@ -9,14 +9,12 @@ import mimetypes
 import os
 import shutil
 import re
-import socket
 import subprocess
 import sys
 import threading
 import time
 import traceback
 import uuid
-import zipfile
 from copy import deepcopy
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -27,7 +25,6 @@ from urllib.parse import parse_qs, unquote, urlparse
 import httpx
 
 import adapters as smart_adapters
-from provider_router import Provider, ProviderRouter
 
 from server.paths import *  # noqa: F403
 from server.errors import CheatApiError, DimensionMismatchError, api_error
@@ -55,10 +52,6 @@ from server.profiles import (  # noqa: F401
 TRANSCRIBE_JOBS: dict[str, dict[str, Any]] = {}
 TRANSCRIBE_LOCK = threading.Lock()
 DERIVATION_LOCK = threading.Lock()
-PROVIDER_ROUTER: ProviderRouter | None = None
-
-
-
 def _load_parts() -> None:
     """Load domain parts into this module's globals (single shared namespace)."""
     import runpy

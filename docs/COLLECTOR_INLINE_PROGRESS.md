@@ -1,8 +1,8 @@
 ---
-current_phase: 5
-last_completed_phase: 4
-last_version: "1.5.0"
-last_commit: "b94f94b0b777728e926944afe682f50bb6fa21c2"
+current_phase: 6
+last_completed_phase: 5
+last_version: "1.6.0"
+last_commit: "f377d8ce8e03c0af04fdc97dd552d1d00368d137"
 branch: "refactor/collector-inline-v2"
 douyin_upstream_commit: "42784ffc83a72a516bfe952153ad7e2a3998d16c"
 douyin_snapshot_sha256: "e6673e3cbdf512c3fea6577c66f36158d13adf2833afa1554ce8aa5dccd2dec6"
@@ -26,11 +26,15 @@ tests_passed:
   - "Phase 4 L1/L2: 21 deterministic offline tests including direct login and metrics"
   - "Phase 4 L3: full inline fixture HTTP contract including metrics"
   - "Phase 4 L3: current-build engine status/start/stop/logs and contract-smoke-l0.ps1"
+  - "Phase 5 L0: compileall, single-path registry import and npm run build"
+  - "Phase 5 L1/L2: 20 deterministic offline tests"
+  - "Phase 5 L3: full inline fixture HTTP contract and current-build API smoke"
+  - "Phase 5 L4: cold-start/package/license/runtime-reference/sensitive-file checks"
 tests_skipped: []
 open_risks:
   - "Phase 0 local snapshot differs from the observed upstream HEAD; integration branch records the curated overlay"
 blocked_reason: ""
-next_action: "Phase 5 remove legacy vendor and sidecar runtime paths"
+next_action: "Phase 6 release gate and 2.0.0-rc.1 local tag"
 ---
 
 # Collector Inline Migration Progress
@@ -115,6 +119,18 @@ Provenance freeze:
 - Runtime proof: current build PID `34496` serves inline mode on port 8765; port 5000 has no listener and legacy sidecar state stayed byte-identical
 - Passed: compileall/import, frontend build, 21 offline tests, full inline fixture HTTP contract and current-build L3 smoke
 - Deferred: real QR login, real Cookie and online collection remain L5 user acceptance
+
+### Phase 5 complete
+
+- Version: `1.6.0`
+- Runtime: one inline implementation per channel; legacy adapters and `SMARTDOHUB_COLLECTOR_MODE` were removed
+- Douyin: root vendor runtime and `sys.path` injection were removed; the Cookie extension moved to `tools/douyin-cookie-sniffer/`
+- WeChat: download/archive extraction, venv, Uvicorn, port, process and localhost proxy code were removed
+- Data: legacy credentials were copied atomically to `data/collectors/` with old source hashes unchanged; `data/wechat_sidecar/MIGRATED_TO.md` records the retained archive
+- Dependencies/docs: FastAPI/Uvicorn sidecar dependencies and obsolete packaging exclusions were removed; README, architecture, routes and notices describe the single-process runtime
+- Compatibility fix: inline Douyin normalization now preserves `metrics.playback_url` formerly added only by the legacy adapter
+- Passed: compile/build, 20 offline tests, full fixture HTTP contract, current-build L3 and L4 package/cold-start/static scans
+- Deferred: real QR login, real Cookie and online platform collection remain L5 user acceptance
 
 ## Resume condition
 

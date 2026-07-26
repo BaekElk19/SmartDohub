@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from adapters import adapt_author_posts, adapt_comments, adapt_video_detail_web, normalize_post
-from server.paths import DATA_ROOT, DOUYIN_COOKIE_CONFIG
+from server.paths import DATA_ROOT
 
 from ..contracts import (
     Account,
@@ -35,14 +35,10 @@ class DouyinCollector:
         crawler_factory: Callable[[], Any] | None = None,
         storage: CollectorStorage | None = None,
         data_root: Path | str | None = None,
-        legacy_config: Path | str | None = None,
-        legacy_cookie_reader: Callable[[Path], str] | None = None,
     ):
         self.storage = storage or default_storage()
         self.data_root = Path(data_root) if data_root is not None else DATA_ROOT
         self.config_path = self.data_root / "collectors" / "douyin" / "config.json"
-        self.legacy_config = Path(legacy_config) if legacy_config is not None else DOUYIN_COOKIE_CONFIG
-        self._legacy_cookie_reader = legacy_cookie_reader
         self._crawler_factory = crawler_factory or self._default_crawler_factory
 
     @staticmethod
@@ -55,35 +51,9 @@ class DouyinCollector:
         config = self.storage.read_json(self.config_path, {})
         return config if isinstance(config, dict) else {}
 
-    def _read_legacy_cookie(self) -> str:
-        if not self.legacy_config.is_file():
-            return ""
-        if self._legacy_cookie_reader is not None:
-            return str(self._legacy_cookie_reader(self.legacy_config) or "")
-        try:
-            import yaml
-
-            payload = yaml.safe_load(self.legacy_config.read_text(encoding="utf-8")) or {}
-            return str(payload.get("TokenManager", {}).get("douyin", {}).get("headers", {}).get("Cookie") or "")
-        except Exception:
-            return ""
-
     def cookie(self) -> str:
         config = self._read_config()
-        cookie = str(config.get("cookie") or "")
-        if cookie or config.get("migration_checked"):
-            return cookie
-        cookie = self._read_legacy_cookie()
-        self.storage.write_json(
-            self.config_path,
-            {
-                "cookie": cookie,
-                "source": "legacy-readonly" if cookie else "empty",
-                "migration_checked": True,
-                "updated_at": utc_now(),
-            },
-        )
-        return cookie
+        return str(config.get("cookie") or "")
 
     def update_cookie(self, cookie: str, source: str = "manual") -> dict[str, Any]:
         cookie = str(cookie or "").strip()
@@ -228,6 +198,7 @@ class DouyinCollector:
 
     def _source_item(self, post: dict[str, Any], account_id: str, collected_at: str, snapshot: str) -> SourceItem:
         stats = post.get("statistics") or {}
+        playback_urls = (((post.get("video") or {}).get("play_addr") or {}).get("url_list") or [])
         return SourceItem(
             channel=self.channel,
             external_id=str(post.get("aweme_id") or ""),
@@ -241,6 +212,7 @@ class DouyinCollector:
                 "comments": stats.get("comment_count"),
                 "collects": stats.get("collect_count"),
                 "shares": stats.get("share_count"),
+                "playback_url": str(post.get("playback_url") or (playback_urls[0] if playback_urls else "")),
             },
             collected_at=collected_at,
             raw_snapshot_path=snapshot,

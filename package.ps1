@@ -14,23 +14,20 @@ Remove-Item -Recurse -Force $Stage -ErrorAction SilentlyContinue
 Remove-Item -Force $ZipPath -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force $Stage | Out-Null
 
-# Exclude runtime/private/build noise; product code + templates only
-$robocopyArgs = @(
-  $Root,
-  $Stage,
-  "/E",
-  "/XD",
-  "node_modules", ".venv", "__pycache__", ".tmp", "logs", "_private_archive", ".git",
-  "data", "dist",
-  "data\edge-cookie-profile", "data\wechat_sidecar\.venv",
-  "/XF",
-  ".codex-server.err.log", ".codex-server.out.log", "*.pyc", ".cheat-state.json",
-  "candidates.md", "STATUS.md", ".env"
-)
-
-robocopy @robocopyArgs | Out-Null
-if ($LASTEXITCODE -gt 7) {
-  throw "robocopy failed with exit code $LASTEXITCODE"
+# Copy only tracked product files. This excludes local drafts and unrelated
+# untracked documents by construction, while preserving the exact Git artifact.
+$tracked = @(& git -C $Root ls-files)
+if ($LASTEXITCODE -ne 0) { throw "git ls-files failed" }
+$excludedPrefixes = @("data/", "dist/", ".tmp/", "logs/", "_private_archive/")
+foreach ($relative in $tracked) {
+  $normalized = $relative.Replace("\", "/")
+  if ($excludedPrefixes | Where-Object { $normalized.StartsWith($_, [System.StringComparison]::OrdinalIgnoreCase) }) { continue }
+  if ($normalized -match '(^|/)(__pycache__|node_modules|\.venv)(/|$)' -or $normalized -match '\.pyc$') { continue }
+  $source = Join-Path $Root $relative
+  if (-not (Test-Path -LiteralPath $source -PathType Leaf)) { continue }
+  $destination = Join-Path $Stage $relative
+  New-Item -ItemType Directory -Force -Path (Split-Path $destination) | Out-Null
+  Copy-Item -LiteralPath $source -Destination $destination -Force
 }
 
 # Keep empty data skeleton in package
@@ -44,7 +41,6 @@ $sensitiveFiles = @(
   "data\llm_config.json",
   "data\cookie_sync_state.json",
   "data\wechat_config.json",
-  "data\wechat_sidecar\wechat-download-api\.env",
   ".env",
   ".cheat-state.json"
 )
@@ -53,7 +49,6 @@ foreach ($relativePath in $sensitiveFiles) {
 }
 $sensitiveDirs = @(
   "data\edge-cookie-profile",
-  "data\wechat_sidecar\.venv",
   "data\authors",
   "data\wechat_accounts",
   "_private_archive"

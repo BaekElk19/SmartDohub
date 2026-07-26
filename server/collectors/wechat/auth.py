@@ -1,14 +1,13 @@
 """Credential and login state owned by SmartDohub, outside the upstream subtree."""
 from __future__ import annotations
 
-import json
 import time
 import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Iterable
 
-from server.paths import DATA_ROOT, WECHAT_SIDECAR_SOURCE
+from server.paths import DATA_ROOT
 
 from ..storage import CollectorStorage, utc_now
 from .upstream.utils.auth_manager import CredentialRecord, merge_cookie_headers, parse_cookie_header
@@ -123,59 +122,13 @@ class WechatCredentialStore:
         self,
         root: Path | str | None = None,
         storage: CollectorStorage | None = None,
-        legacy_json: Path | str | None = None,
-        legacy_env: Path | str | None = None,
     ):
         self.root = Path(root) if root is not None else DATA_ROOT / "collectors"
         self.storage = storage or CollectorStorage(self.root)
         self.path = self.root / "wechat" / "credentials.json"
-        self.legacy_json = Path(legacy_json) if legacy_json is not None else WECHAT_SIDECAR_SOURCE / "data" / ".credentials.json"
-        self.legacy_env = Path(legacy_env) if legacy_env is not None else WECHAT_SIDECAR_SOURCE / ".env"
-
-    def _read_legacy_env(self) -> dict[str, Any]:
-        if not self.legacy_env.is_file():
-            return {}
-        values: dict[str, str] = {}
-        try:
-            for raw in self.legacy_env.read_text(encoding="utf-8").splitlines():
-                line = raw.strip()
-                if not line or line.startswith("#") or "=" not in line:
-                    continue
-                key, value = line.split("=", 1)
-                values[key.strip()] = value.strip().strip("\"'")
-        except (OSError, UnicodeError):
-            return {}
-        return {
-            "token": values.get("WECHAT_TOKEN", ""),
-            "cookie": values.get("WECHAT_COOKIE", ""),
-            "fakeid": values.get("WECHAT_FAKEID", ""),
-            "nickname": values.get("WECHAT_NICKNAME", ""),
-            "expire_time": values.get("WECHAT_EXPIRE_TIME", 0),
-        }
-
-    def _read_legacy(self) -> WechatCredentials:
-        payload: dict[str, Any] = {}
-        if self.legacy_json.is_file():
-            try:
-                value = self.storage.read_json(self.legacy_json, {}) if self.root.resolve() in self.legacy_json.resolve().parents else json.loads(self.legacy_json.read_text(encoding="utf-8"))
-                payload = value if isinstance(value, dict) else {}
-            except (OSError, ValueError, TypeError):
-                payload = {}
-        if not payload:
-            payload = self._read_legacy_env()
-        credentials = WechatCredentials.from_mapping(payload)
-        credentials.source = "legacy-readonly" if credentials.configured else "empty"
-        credentials.updated_at = utc_now()
-        return credentials
-
-    def load(self, migrate: bool = True) -> WechatCredentials:
-        payload = self.storage.read_json(self.path, None)
-        if isinstance(payload, dict):
-            return WechatCredentials.from_mapping(payload)
-        credentials = self._read_legacy()
-        if migrate:
-            self.storage.write_json(self.path, credentials.to_storage())
-        return credentials
+    def load(self) -> WechatCredentials:
+        payload = self.storage.read_json(self.path, {})
+        return WechatCredentials.from_mapping(payload if isinstance(payload, dict) else {})
 
     def save(self, credentials: WechatCredentials, source: str = "login") -> WechatCredentials:
         credentials.source = source

@@ -1,5 +1,9 @@
 # HTTP routes (from Handler)
 
+All collector routes are served by the SmartDohub process. The WeChat engine
+start/stop/status/logs routes are compatibility surfaces for the in-process
+collector and never manage a child process or secondary port.
+
 - `/api/wechat/config`
 - `/api/wechat/engine/status`
 - `/api/wechat/engine/logs`
