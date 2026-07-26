@@ -17,12 +17,14 @@ if str(ROOT) not in sys.path:
 from server.collectors.contracts import public_dict
 from server.collectors.legacy import LegacyDouyinCollector, LegacyWechatCollector
 from server.collectors.storage import CollectorStorage
-from tests.fixture_backends import DouyinFixtureBackend, WechatFixtureBackend
+from server.collectors.wechat import WechatCollector
+from tests.fixture_backends import DouyinFixtureBackend, WechatFixtureBackend, WechatFixtureClient
 
 
 class FixtureHandler(BaseHTTPRequestHandler):
     douyin: LegacyDouyinCollector
-    wechat: LegacyWechatCollector
+    wechat: object
+    wechat_mode = "fixture"
 
     def log_message(self, format: str, *args) -> None:
         return
@@ -42,7 +44,7 @@ class FixtureHandler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:
         parsed = urlparse(self.path)
         if parsed.path == "/api/wechat/engine/status":
-            self.send_json({"running": True, "managed": False, "mode": "fixture", "pid": None, "port": None})
+            self.send_json({"running": True, "managed": False, "mode": self.wechat_mode, "pid": None, "port": None})
             return
         if parsed.path == "/api/wechat/search":
             query = (parse_qs(parsed.query).get("query") or [""])[0]
@@ -81,10 +83,16 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--ready", type=Path, required=True)
     parser.add_argument("--storage", type=Path, required=True)
+    parser.add_argument("--wechat-inline-core", action="store_true")
     args = parser.parse_args()
     storage = CollectorStorage(args.storage)
     FixtureHandler.douyin = LegacyDouyinCollector(DouyinFixtureBackend(), storage)
-    FixtureHandler.wechat = LegacyWechatCollector(WechatFixtureBackend(), storage)
+    if args.wechat_inline_core:
+        FixtureHandler.wechat = WechatCollector(WechatFixtureClient(), storage)
+        FixtureHandler.wechat_mode = "fixture-inline"
+    else:
+        FixtureHandler.wechat = LegacyWechatCollector(WechatFixtureBackend(), storage)
+        FixtureHandler.wechat_mode = "fixture"
     server = ThreadingHTTPServer(("127.0.0.1", 0), FixtureHandler)
     args.ready.write_text(str(server.server_port), encoding="utf-8")
     server.serve_forever()

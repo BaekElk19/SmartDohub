@@ -123,3 +123,67 @@ class WechatFixtureBackend:
             "metrics": {article["article_id"]: article["metrics"]},
             "run_state": {"metrics_last_run_at": "2026-01-02T03:04:05+00:00"},
         }
+
+
+class WechatFixtureClient:
+    """Framework-neutral fixture for the inline WeChat collector."""
+
+    def __init__(self, state: str = "success"):
+        self.search_payload = load_fixture("wechat_search_response.json")
+        self.article_payload = load_fixture("wechat_article_response.json")
+        self.state = state
+
+    def health(self):
+        return {
+            "ok": self.state != "engine_error",
+            "status": "available" if self.state != "engine_error" else "degraded",
+            "checked_at": "2026-01-02T03:04:05+00:00",
+            "message": "fixture inline core",
+        }
+
+    def auth_status(self):
+        if self.state == "transport_error":
+            raise RuntimeError("fixture transport error")
+        authenticated = self.state == "success"
+        status = {
+            "success": "authenticated",
+            "expired": "expired",
+            "verify": "verification_required",
+            "platform_error": "authenticated",
+            "network_error": "authenticated",
+        }.get(self.state, "not_configured")
+        return {
+            "authenticated": authenticated or self.state in {"platform_error", "network_error"},
+            "status": status,
+            "requires_verification": status == "verification_required",
+            "checked_at": "2026-01-02T03:04:05+00:00",
+            "message": "需要验证后继续" if status == "verification_required" else f"fixture {status}",
+        }
+
+    def _raise_collection_error(self):
+        if self.state == "network_error":
+            raise RuntimeError("fixture network error")
+        if self.state == "platform_error":
+            raise RuntimeError("fixture platform error ret=200002")
+
+    async def search_accounts(self, query: str):
+        self._raise_collection_error()
+        payload = copy.deepcopy(self.search_payload)
+        payload["query"] = query
+        return payload
+
+    async def collect_account(self, account_id: str, limit: int):
+        self._raise_collection_error()
+        payload = copy.deepcopy(self.article_payload)
+        payload["account"]["fakeid"] = account_id
+        return {
+            "account": payload["account"],
+            "articles": [payload["article"]][:limit],
+            "run_state": {"last_run_at": "2026-01-02T03:04:05+00:00"},
+        }
+
+    async def fetch_content(self, source_url: str):
+        self._raise_collection_error()
+        payload = copy.deepcopy(self.article_payload)
+        payload["article"]["url"] = source_url
+        return payload

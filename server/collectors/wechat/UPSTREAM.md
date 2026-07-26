@@ -3,17 +3,19 @@
 - Project: `wechat-download-api`
 - URL: https://github.com/tmwgsicp/wechat-download-api
 - License: AGPL-3.0-only
-- Current runtime snapshot: `data/wechat_sidecar/wechat-download-api/`
+- Phase 0 runtime snapshot: `data/wechat_sidecar/wechat-download-api/`
 - Snapshot SHA256: `26a7ec11948b6be360b7f92420d46bd7a20646e5c4eb8cea68b87de4d5198031`
 - Snapshot files: 56
-- Confirmed upstream commit: `null`
-- Observed remote HEAD: `c9ac2250ec7b50415c2b17dd40d478fe57bcd545`
-- Integration branch: `integration/wechat-upstream` (created when the required source is imported)
+- Upstream base: `c9ac2250ec7b50415c2b17dd40d478fe57bcd545`
+- Integration branch: `integration/wechat-upstream`
+- Integration commit: `fb7257813b92651c74396cd3f7b0bf262913d180`
 - Target subtree prefix: `server/collectors/wechat/upstream/`
+- Imported: `2026-07-26T18:30:46+08:00`
 
-The runtime copy has no Git metadata and its deterministic source-tree hash does not
-match the observed remote HEAD. A download date or archive branch name is not a
-commit identity, so the baseline remains `null`.
+The original runtime copy has no Git metadata and its deterministic source-tree
+hash does not match the observed remote HEAD. The tracked integration branch
+therefore starts from the confirmed remote commit above while retaining the
+independent Phase 0 snapshot hash for provenance.
 
 ## Snapshot exclusions
 
@@ -21,8 +23,31 @@ commit identity, so the baseline remains `null`.
 credentials, session/state files, `.env`, and the upstream `data/` directory are
 excluded.
 
+## Curated scope
+
+The subtree retains the upstream license, HTTP transport, article fetch/parser,
+credential parsing helpers and direct search/article-list algorithms. The
+FastAPI application shell, independent static UI, RSS, export, MCP and deployment
+features are not part of SmartDohub's collection runtime.
+
 ## Local patches
 
-None in Phase 0. Framework-independent SmartDohub facade, authentication, storage,
-and normalizer code will live outside `upstream/`. Any later modification inside
-`upstream/` must be listed here with its reason and SmartDohub commit.
+- Added stable Python package boundaries and package-relative imports.
+- Replaced the `.env`-writing singleton auth manager with framework-neutral,
+  side-effect-free credential and Cookie helpers.
+- Extracted search, article-list and content-fetch algorithms from FastAPI routes
+  into `core/client.py`.
+- Redacted configured proxy values from logs.
+
+SmartDohub credential persistence, login sessions, normalization, storage and API
+compatibility remain outside `upstream/`.
+
+## Update flow
+
+```powershell
+git fetch upstream-wechat main
+git switch integration/wechat-upstream
+git merge upstream-wechat/main
+git switch refactor/collector-inline-v2
+git subtree pull --prefix=server/collectors/wechat/upstream . integration/wechat-upstream --squash
+```

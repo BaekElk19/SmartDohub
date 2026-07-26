@@ -7,6 +7,7 @@ from collections.abc import Callable
 from .contracts import Collector
 from .douyin import DouyinCollector
 from .legacy import LegacyDouyinCollector, LegacyWechatCollector
+from .wechat import WechatCollector
 
 
 _VALID_MODES = {"legacy", "inline"}
@@ -14,6 +15,7 @@ _FACTORIES: dict[tuple[str, str], Callable[[], Collector]] = {
     ("legacy", "douyin"): LegacyDouyinCollector,
     ("legacy", "wechat"): LegacyWechatCollector,
     ("inline", "douyin"): DouyinCollector,
+    ("inline", "wechat"): WechatCollector,
 }
 _DEFAULT_MODES = {"douyin": "inline", "wechat": "legacy"}
 

@@ -22,15 +22,15 @@ work.
 ## wechat-download-api
 
 - Upstream: https://github.com/tmwgsicp/wechat-download-api
-- Current runtime snapshot: `data/wechat_sidecar/wechat-download-api/` (untracked)
-- Planned tracked source: `server/collectors/wechat/upstream/`
+- Phase 0 runtime snapshot: `data/wechat_sidecar/wechat-download-api/` (untracked, retained for fallback)
+- Tracked curated source: `server/collectors/wechat/upstream/`
 - License: GNU Affero General Public License v3.0 only
 - License text: `third_party/licenses/wechat-AGPL-3.0-only.txt`
 - Snapshot SHA256: `26a7ec11948b6be360b7f92420d46bd7a20646e5c4eb8cea68b87de4d5198031`
-- Upstream commit: unknown; the snapshot does not match the observed remote HEAD
-- Observed remote HEAD: `c9ac2250ec7b50415c2b17dd40d478fe57bcd545`
+- Imported upstream base: `c9ac2250ec7b50415c2b17dd40d478fe57bcd545`
+- Integration commit: `fb7257813b92651c74396cd3f7b0bf262913d180`
 - SmartDohub use: WeChat authentication, account search, article collection, content parsing, and metrics
-- SmartDohub changes at this baseline: stdlib HTTP proxy and sidecar lifecycle integration; no Phase 0 runtime changes
+- SmartDohub changes: framework-neutral credential/session storage, direct endpoint client, normalized collector facade, package-relative imports and secret-safe logging
 
 ## Whisper transcription adapter
 

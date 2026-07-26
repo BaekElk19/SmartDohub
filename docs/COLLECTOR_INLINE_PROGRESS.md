@@ -1,12 +1,12 @@
 ---
-current_phase: 3
-last_completed_phase: 2
-last_version: "1.3.0"
-last_commit: "b325bb281090a74840302ccbc24018a860524748"
+current_phase: 4
+last_completed_phase: 3
+last_version: "1.4.0"
+last_commit: "d36c0a22dfe48f4009b68fe1c21e792124c812a7"
 branch: "refactor/collector-inline-v2"
 douyin_upstream_commit: "42784ffc83a72a516bfe952153ad7e2a3998d16c"
 douyin_snapshot_sha256: "e6673e3cbdf512c3fea6577c66f36158d13adf2833afa1554ce8aa5dccd2dec6"
-wechat_upstream_commit: null
+wechat_upstream_commit: "c9ac2250ec7b50415c2b17dd40d478fe57bcd545"
 wechat_snapshot_sha256: "26a7ec11948b6be360b7f92420d46bd7a20646e5c4eb8cea68b87de4d5198031"
 tests_passed:
   - "L0: python -m compileall app.py server tools"
@@ -19,11 +19,14 @@ tests_passed:
   - "Phase 2 admin-runtime import: offline upstream and registry import"
   - "Phase 2 L3: current-build contract-smoke-l0.ps1"
   - "Phase 2 L3: contract-smoke-collectors.ps1"
+  - "Phase 3 L0: compileall, registry/upstream import and npm run build"
+  - "Phase 3 L1/L2: 18 deterministic offline tests"
+  - "Phase 3 offline API: contract-smoke-collectors.ps1 -WechatInlineCore"
 tests_skipped: []
 open_risks:
   - "Phase 0 local snapshot differs from the observed upstream HEAD; integration branch records the curated overlay"
 blocked_reason: ""
-next_action: "Phase 3 inline WeChat auth and collection core"
+next_action: "Phase 4 cut WeChat public APIs over to the inline collector"
 ---
 
 # Collector Inline Migration Progress
@@ -85,6 +88,17 @@ Provenance freeze:
 - Passed: administrator-runtime offline import, compileall, frontend build, 15 offline contract/parity/storage tests, current-build API smoke and fixture collector HTTP smoke
 - Runtime verification: the previous recorded service PID `1256` was replaced by current build PID `41708` on `127.0.0.1:8765`
 - Import boundary: inline mode does not import the root `crawlers` vendor namespace and no model class performs network I/O at import
+
+### Phase 3 complete
+
+- Version: `1.4.0`
+- Integration branch: `integration/wechat-upstream` at `fb7257813b92651c74396cd3f7b0bf262913d180`
+- Subtree: curated authentication helpers, HTTP transport, article fetch/parser and framework-neutral endpoint core under `server/collectors/wechat/upstream/`
+- Runtime: explicit WeChat inline mode is available; the channel default remains legacy until Phase 4
+- Credentials: read-only legacy migration to atomic `data/collectors/wechat/credentials.json`; public state excludes token and Cookie values
+- Auth boundary: framework-neutral `LoginSession`, `CookieJar`, `WechatCredentials` and `WechatClient`
+- Passed: compileall/import, frontend build, 18 offline tests and inline-core fixture HTTP contract
+- Deferred by design: login route cutover and metrics remain Phase 4; sidecar is still the default fallback
 
 ## Resume condition
 

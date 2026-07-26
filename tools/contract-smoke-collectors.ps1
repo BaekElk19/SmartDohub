@@ -1,3 +1,5 @@
+param([switch]$WechatInlineCore)
+
 $ErrorActionPreference = "Stop"
 
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
@@ -16,11 +18,13 @@ function Assert-True {
 }
 
 try {
-  $process = Start-Process -FilePath "python" -ArgumentList @(
+  $serverArgs = @(
     "tools/collector_fixture_server.py",
     "--ready", $readyPath,
     "--storage", $storagePath
-  ) -WorkingDirectory $repoRoot -PassThru -WindowStyle Hidden -RedirectStandardOutput $stdoutPath -RedirectStandardError $stderrPath
+  )
+  if ($WechatInlineCore) { $serverArgs += "--wechat-inline-core" }
+  $process = Start-Process -FilePath "python" -ArgumentList $serverArgs -WorkingDirectory $repoRoot -PassThru -WindowStyle Hidden -RedirectStandardOutput $stdoutPath -RedirectStandardError $stderrPath
 
   $deadline = [DateTime]::UtcNow.AddSeconds(15)
   while (-not (Test-Path -LiteralPath $readyPath)) {
@@ -34,7 +38,8 @@ try {
   $port = [int](Get-Content -LiteralPath $readyPath -Raw)
   $base = "http://127.0.0.1:$port"
   $engine = Invoke-RestMethod "$base/api/wechat/engine/status"
-  Assert-True ($engine.running -and $engine.mode -eq "fixture") "engine status contract failed"
+  $expectedMode = if ($WechatInlineCore) { "fixture-inline" } else { "fixture" }
+  Assert-True ($engine.running -and $engine.mode -eq $expectedMode) "engine status contract failed"
 
   $search = Invoke-RestMethod "$base/api/wechat/search?query=Fixture%20Account"
   Assert-True ($search.accounts.Count -eq 1 -and $search.accounts[0].external_id -eq "fixture-account-5fab5f1d3efa") "search contract failed"
@@ -45,13 +50,15 @@ try {
   $fetch = Invoke-RestMethod -Method Post "$base/api/wechat/accounts/fixture-account-5fab5f1d3efa/articles/fixture-article-001/fetch" -ContentType "application/json" -Body "{}"
   Assert-True ($fetch.content_text -like "Fixture article body*") "content fetch contract failed"
 
-  $metrics = Invoke-RestMethod -Method Post "$base/api/wechat/accounts/fixture-account-5fab5f1d3efa/metrics/refresh" -ContentType "application/json" -Body "{}"
-  Assert-True ($metrics.items[0].metrics.views -eq 42) "metrics refresh contract failed"
+  if (-not $WechatInlineCore) {
+    $metrics = Invoke-RestMethod -Method Post "$base/api/wechat/accounts/fixture-account-5fab5f1d3efa/metrics/refresh" -ContentType "application/json" -Body "{}"
+    Assert-True ($metrics.items[0].metrics.views -eq 42) "metrics refresh contract failed"
+  }
 
   $douyin = Invoke-RestMethod -Method Post "$base/api/collect" -ContentType "application/json" -Body (@{ input = "fixture"; limit = 30 } | ConvertTo-Json)
   Assert-True ($douyin.items[0].external_id -eq "fixture-video-001") "douyin collection contract failed"
 
-  Write-Output "Collector fixture HTTP smoke OK"
+  Write-Output "Collector fixture HTTP smoke OK ($expectedMode)"
 } finally {
   if ($process -and -not $process.HasExited) {
     Stop-Process -Id $process.Id -Force

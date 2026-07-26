@@ -17,7 +17,8 @@ from server.collectors.legacy import LegacyDouyinCollector, LegacyWechatCollecto
 from server.collectors.douyin import DouyinCollector
 from server.collectors.registry import collector_mode, get_collector
 from server.collectors.storage import CollectorStorage
-from tests.fixture_backends import DouyinFixtureBackend, WechatFixtureBackend, run_offline
+from server.collectors.wechat import WechatCollector
+from tests.fixture_backends import DouyinFixtureBackend, WechatFixtureBackend, WechatFixtureClient, run_offline
 
 
 class CollectorContractTests(unittest.TestCase):
@@ -26,7 +27,7 @@ class CollectorContractTests(unittest.TestCase):
         root = Path(self.temp.name)
         self.collectors = [
             LegacyDouyinCollector(DouyinFixtureBackend(), CollectorStorage(root / "douyin")),
-            LegacyWechatCollector(WechatFixtureBackend(), CollectorStorage(root / "wechat")),
+            WechatCollector(WechatFixtureClient(), CollectorStorage(root / "wechat")),
         ]
 
     def tearDown(self):
@@ -76,8 +77,7 @@ class CollectorContractTests(unittest.TestCase):
             self.assertIsInstance(get_collector("douyin"), DouyinCollector)
             self.assertIsInstance(get_collector("wechat"), LegacyWechatCollector)
             self.assertIsInstance(get_collector("douyin", "legacy"), LegacyDouyinCollector)
-        with self.assertRaisesRegex(RuntimeError, "not available"):
-            get_collector("wechat", "inline")
+            self.assertIsInstance(get_collector("wechat", "inline"), WechatCollector)
         with self.assertRaisesRegex(ValueError, "legacy.*inline"):
             collector_mode("unknown")
 
