@@ -51,10 +51,11 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json(public_wechat_sidecar_status())
                 return
             if parsed.path == "/api/wechat/engine/logs":
-                self.send_json({
-                    "log_path": str(WECHAT_SIDECAR_LOG_PATH),
-                    "tail": tail_wechat_sidecar_log(),
-                })
+                self.send_json(
+                    collector_runtime.wechat_engine_logs()
+                    if collector_runtime.wechat_mode() == "inline"
+                    else {"log_path": str(WECHAT_SIDECAR_LOG_PATH), "tail": tail_wechat_sidecar_log()}
+                )
                 return
             if parsed.path == "/api/wechat/status":
                 self.send_json(asyncio.run(wechat_status()))

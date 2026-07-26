@@ -13,7 +13,6 @@ from ..contracts import (
     CollectorHealth,
     MetricsResult,
     SourceItem,
-    UnsupportedCapabilityError,
 )
 from ..storage import CollectorStorage, default_storage, utc_now
 from .client import WechatClient
@@ -40,6 +39,7 @@ class WechatCollector:
             Capability.SEARCH_ACCOUNTS,
             Capability.COLLECT_ACCOUNT,
             Capability.FETCH_CONTENT,
+            Capability.REFRESH_METRICS,
         }
     )
 
@@ -132,4 +132,20 @@ class WechatCollector:
         return normalized
 
     async def refresh_metrics(self, account_id: str) -> MetricsResult:
-        raise UnsupportedCapabilityError(channel=self.channel, capability=Capability.REFRESH_METRICS)
+        raw = await self.client.refresh_metrics(account_id)
+        snapshot = self.storage.save_raw_snapshot(self.channel, "refresh_metrics", raw)
+        refreshed_at = str(_value(raw.get("run_state") or {}, "metrics_last_run_at", "last_run_at", default=utc_now()))
+        articles = raw.get("articles") or []
+        items = [self._normalize_article(item, account_id, refreshed_at, snapshot) for item in articles]
+        return MetricsResult(self.channel, account_id, items, refreshed_at, str(snapshot), self.collector_version, {"metrics": raw.get("metrics") or {}})
+
+    async def login_request(
+        self,
+        method: str,
+        path: str,
+        *,
+        cookie_header: str = "",
+        params: dict[str, Any] | None = None,
+        json_body: dict[str, Any] | None = None,
+    ):
+        return await self.client.login_request(method, path, cookie_header=cookie_header, params=params, json_body=json_body)

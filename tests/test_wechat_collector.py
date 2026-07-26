@@ -1,14 +1,18 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import tempfile
 import unittest
 from pathlib import Path
 
-from server.collectors.contracts import Capability, UnsupportedCapabilityError
+import httpx
+
+from server.collectors.contracts import Capability
 from server.collectors.storage import CollectorStorage
 from server.collectors.wechat import WechatCollector
 from server.collectors.wechat.auth import CookieJar, LoginSession, WechatCredentialStore
+from server.collectors.wechat.client import WechatClient
 from tests.fixture_backends import WechatFixtureClient, run_offline
 
 
@@ -52,12 +56,11 @@ class WechatCollectorTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "ret=200002"):
             run_offline(self.make_collector("platform_error").search_accounts("Fixture"))
 
-    def test_metrics_are_structured_unsupported_until_phase_4(self):
+    def test_inline_metrics_are_normalized(self):
         collector = self.make_collector()
-        self.assertNotIn(Capability.REFRESH_METRICS, collector.capabilities)
-        with self.assertRaises(UnsupportedCapabilityError) as context:
-            run_offline(collector.refresh_metrics("fixture-account-5fab5f1d3efa"))
-        self.assertEqual("UNSUPPORTED_CAPABILITY", context.exception.to_dict()["code"])
+        self.assertIn(Capability.REFRESH_METRICS, collector.capabilities)
+        metrics = run_offline(collector.refresh_metrics("fixture-account-5fab5f1d3efa"))
+        self.assertEqual(42, metrics.items[0].metrics["views"])
 
     def test_legacy_credentials_copy_once_without_modifying_source(self):
         legacy = self.root / "legacy" / ".credentials.json"
@@ -92,6 +95,40 @@ class WechatCollectorTests(unittest.TestCase):
         self.assertNotIn("fixture", public)
         self.assertNotIn("offline", public)
         self.assertNotIn("ticket", public)
+
+    def test_direct_login_flow_persists_credentials_without_public_secrets(self):
+        def handler(request: httpx.Request) -> httpx.Response:
+            action = request.url.params.get("action")
+            if request.url.path.endswith("/bizlogin") and action == "startlogin":
+                return httpx.Response(200, json={"base_resp": {"ret": 0}}, headers={"set-cookie": "session=fixture; Path=/; HttpOnly"})
+            if request.url.path.endswith("/scanloginqrcode") and action == "getqrcode":
+                return httpx.Response(200, content=b"\x89PNG\r\n\x1a\nfixture", headers={"content-type": "image/png"})
+            if request.url.path.endswith("/scanloginqrcode") and action == "ask":
+                return httpx.Response(200, json={"base_resp": {"ret": 0}, "status": 1})
+            if request.url.path.endswith("/bizlogin") and action == "login":
+                return httpx.Response(200, json={"base_resp": {"ret": 0}, "redirect_url": "/cgi-bin/home?t=home/index&token=fixture-query-76f1310fe76c"}, headers={"set-cookie": "auth=offline; Path=/; HttpOnly"})
+            if request.url.path.endswith("/cgi-bin/home"):
+                return httpx.Response(200, text='nick_name: "Fixture Account"')
+            if request.url.path.endswith("/cgi-bin/searchbiz"):
+                return httpx.Response(200, json={"base_resp": {"ret": 0}, "list": [{"fakeid": "fixture-account-5fab5f1d3efa", "nickname": "Fixture Account"}]})
+            return httpx.Response(404)
+
+        root = self.root / "login-collectors"
+        store = WechatCredentialStore(root=root, storage=CollectorStorage(root), legacy_json=self.root / "missing.json", legacy_env=self.root / "missing.env")
+        transport = httpx.MockTransport(handler)
+        client = WechatClient(credentials=store, login_client_factory=lambda **kwargs: httpx.AsyncClient(transport=transport, **kwargs))
+        session = asyncio.run(client.login_request("POST", "/api/login/session/session-1"))
+        self.assertEqual(200, session.status_code)
+        qr = asyncio.run(client.login_request("GET", "/api/login/getqrcode", cookie_header="session=fixture"))
+        self.assertEqual("image/png", qr.headers["content-type"])
+        scan = asyncio.run(client.login_request("GET", "/api/login/scan", cookie_header="session=fixture"))
+        self.assertEqual(1, scan.json()["status"])
+        login = asyncio.run(client.login_request("POST", "/api/login/bizlogin", cookie_header="session=fixture"))
+        self.assertTrue(login.json()["success"])
+        self.assertNotIn("token", login.text.lower())
+        saved = store.load()
+        self.assertTrue(saved.configured)
+        self.assertEqual("Fixture Account", saved.nickname)
 
 
 if __name__ == "__main__":

@@ -75,9 +75,10 @@ class CollectorContractTests(unittest.TestCase):
             self.assertEqual("legacy", collector_mode())
             self.assertEqual("inline", collector_mode(channel="douyin"))
             self.assertIsInstance(get_collector("douyin"), DouyinCollector)
-            self.assertIsInstance(get_collector("wechat"), LegacyWechatCollector)
+            self.assertIsInstance(get_collector("wechat"), WechatCollector)
             self.assertIsInstance(get_collector("douyin", "legacy"), LegacyDouyinCollector)
             self.assertIsInstance(get_collector("wechat", "inline"), WechatCollector)
+            self.assertIsInstance(get_collector("wechat", "legacy"), LegacyWechatCollector)
         with self.assertRaisesRegex(ValueError, "legacy.*inline"):
             collector_mode("unknown")
 

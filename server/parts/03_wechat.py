@@ -225,6 +225,8 @@ def redact_wechat_internal_details(text: str) -> str:
 
 
 def wechat_sidecar_status(check_health: bool = True) -> dict[str, Any]:
+    if collector_runtime.wechat_mode() == "inline":
+        return collector_runtime.wechat_engine_status()
     state = read_wechat_sidecar_state()
     config = read_wechat_config()
     pid = int(state.get("pid") or 0) if str(state.get("pid") or "").isdigit() else None
@@ -277,6 +279,9 @@ def public_wechat_sidecar_status(status: dict[str, Any] | None = None) -> dict[s
         "health_error": redact_wechat_internal_details(str(status.get("health_error") or "")),
         "log_path": status.get("log_path") or str(WECHAT_SIDECAR_LOG_PATH),
         "updated_at": status.get("updated_at"),
+        "mode": status.get("mode") or "legacy",
+        "pid": status.get("pid"),
+        "port": status.get("port"),
     }
     if status.get("log_tail"):
         public["log_tail"] = redact_wechat_internal_details(str(status.get("log_tail") or ""))
@@ -284,6 +289,8 @@ def public_wechat_sidecar_status(status: dict[str, Any] | None = None) -> dict[s
 
 
 def start_wechat_sidecar() -> dict[str, Any]:
+    if collector_runtime.wechat_mode() == "inline":
+        return collector_runtime.start_wechat_engine()
     status = wechat_sidecar_status(check_health=True)
     if status["running"]:
         return public_wechat_sidecar_status(status)
@@ -347,6 +354,8 @@ def start_wechat_sidecar() -> dict[str, Any]:
 
 
 def stop_wechat_sidecar() -> dict[str, Any]:
+    if collector_runtime.wechat_mode() == "inline":
+        return collector_runtime.stop_wechat_engine()
     state = read_wechat_sidecar_state()
     pid = int(state.get("pid") or 0) if str(state.get("pid") or "").isdigit() else None
     if pid and is_pid_running(pid):
@@ -360,6 +369,8 @@ def stop_wechat_sidecar() -> dict[str, Any]:
 
 
 async def call_wechat_api(method: str, path: str, *, params: dict[str, Any] | None = None, json_body: dict[str, Any] | None = None) -> Any:
+    if collector_runtime.wechat_mode() == "inline":
+        return await collector_runtime.wechat_api_call(method, path, params=params, json_body=json_body)
     config = read_wechat_config()
     base_url = str(config["base_url"])
     url = f"{base_url}{path if path.startswith('/') else '/' + path}"
@@ -384,6 +395,14 @@ async def proxy_wechat_login_request(
     params: dict[str, Any] | None = None,
     json_body: dict[str, Any] | None = None,
 ) -> httpx.Response:
+    if collector_runtime.wechat_mode() == "inline":
+        return await collector_runtime.wechat_login_request(
+            method,
+            path,
+            cookie_header=cookie_header,
+            params=params,
+            json_body=json_body,
+        )
     config = read_wechat_config()
     base_url = str(config["base_url"])
     url = f"{base_url}{path if path.startswith('/') else '/' + path}"
@@ -402,6 +421,8 @@ def unwrap_wechat_data(payload: Any) -> Any:
 
 
 async def wechat_status() -> dict[str, Any]:
+    if collector_runtime.wechat_mode() == "inline":
+        return await collector_runtime.wechat_status()
     config = read_wechat_config()
     engine = wechat_sidecar_status(check_health=True)
     status: dict[str, Any] = {
@@ -848,6 +869,17 @@ def normalize_wechat_jump_rows(rows: Any) -> list[dict[str, Any]]:
 
 
 def read_wechat_backend_credentials() -> dict[str, Any]:
+    if collector_runtime.wechat_mode() == "inline":
+        collector = collector_runtime._wechat()
+        credentials = collector.client.credentials.load()
+        if not credentials.configured or credentials.expired:
+            raise ValueError("公众号后台未登录，请先扫码登录。")
+        return {
+            "token": credentials.token,
+            "cookie": credentials.cookie,
+            "fakeid": credentials.fakeid,
+            "nickname": credentials.nickname,
+        }
     credentials_path = WECHAT_SIDECAR_SOURCE / "data" / ".credentials.json"
     creds = read_json(credentials_path, {})
     if not creds:
@@ -1104,7 +1136,7 @@ async def fetch_wechat_backend_metrics(
     return metrics
 
 
-async def refresh_wechat_account_metrics(fakeid: str) -> dict[str, Any]:
+async def refresh_wechat_account_metrics_direct(fakeid: str) -> dict[str, Any]:
     account_dir = safe_wechat_account_dir(fakeid)
     if not account_dir.exists():
         raise FileNotFoundError("WeChat account not found")
@@ -1146,6 +1178,30 @@ async def refresh_wechat_account_metrics(fakeid: str) -> dict[str, Any]:
     }
     write_wechat_account_files(account_dir, account_meta, articles, run_state)
     return {"account": account_meta, "articles": articles, "run_state": run_state, "metrics": metrics_by_msgid}
+
+
+async def refresh_wechat_account_metrics(fakeid: str) -> dict[str, Any]:
+    if collector_runtime.wechat_mode() == "inline":
+        collector = collector_runtime._wechat()
+        result = await collector.refresh_metrics(fakeid)
+        return {
+            "account": read_json(safe_wechat_account_dir(fakeid) / "account_metadata.json", {"fakeid": fakeid}),
+            "articles": [
+                {
+                    "article_id": item.external_id,
+                    "title": item.title,
+                    "url": item.source_url,
+                    "author": item.author,
+                    "publish_time": item.published_at,
+                    "metrics": item.metrics,
+                }
+                for item in result.items
+            ],
+            "run_state": {"metrics_last_run_at": result.refreshed_at},
+            "metrics": result.metadata.get("metrics") or {},
+            "raw_snapshot_path": result.raw_snapshot_path,
+        }
+    return await refresh_wechat_account_metrics_direct(fakeid)
 
 
 async def fetch_wechat_article_content(fakeid: str, article_id: str) -> dict[str, Any]:

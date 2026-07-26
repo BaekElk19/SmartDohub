@@ -1,8 +1,8 @@
 ---
-current_phase: 4
-last_completed_phase: 3
-last_version: "1.4.0"
-last_commit: "d36c0a22dfe48f4009b68fe1c21e792124c812a7"
+current_phase: 5
+last_completed_phase: 4
+last_version: "1.5.0"
+last_commit: "b94f94b0b777728e926944afe682f50bb6fa21c2"
 branch: "refactor/collector-inline-v2"
 douyin_upstream_commit: "42784ffc83a72a516bfe952153ad7e2a3998d16c"
 douyin_snapshot_sha256: "e6673e3cbdf512c3fea6577c66f36158d13adf2833afa1554ce8aa5dccd2dec6"
@@ -22,11 +22,15 @@ tests_passed:
   - "Phase 3 L0: compileall, registry/upstream import and npm run build"
   - "Phase 3 L1/L2: 18 deterministic offline tests"
   - "Phase 3 offline API: contract-smoke-collectors.ps1 -WechatInlineCore"
+  - "Phase 4 L0: compileall, default-inline registry import and npm run build"
+  - "Phase 4 L1/L2: 21 deterministic offline tests including direct login and metrics"
+  - "Phase 4 L3: full inline fixture HTTP contract including metrics"
+  - "Phase 4 L3: current-build engine status/start/stop/logs and contract-smoke-l0.ps1"
 tests_skipped: []
 open_risks:
   - "Phase 0 local snapshot differs from the observed upstream HEAD; integration branch records the curated overlay"
 blocked_reason: ""
-next_action: "Phase 4 cut WeChat public APIs over to the inline collector"
+next_action: "Phase 5 remove legacy vendor and sidecar runtime paths"
 ---
 
 # Collector Inline Migration Progress
@@ -99,6 +103,18 @@ Provenance freeze:
 - Auth boundary: framework-neutral `LoginSession`, `CookieJar`, `WechatCredentials` and `WechatClient`
 - Passed: compileall/import, frontend build, 18 offline tests and inline-core fixture HTTP contract
 - Deferred by design: login route cutover and metrics remain Phase 4; sidecar is still the default fallback
+
+### Phase 4 complete
+
+- Version: `1.5.0`
+- Default: both channels resolve to inline collectors; `SMARTDOHUB_COLLECTOR_MODE=legacy` remains the explicit temporary fallback
+- Login: session initialization, QR image, scan polling, bizlogin Cookie merge and credential persistence call WeChat directly in the SmartDohub process
+- Metrics: the existing fixture-account-090f1fa678fc `appmsganalysis`, `datacube` and detail-page pipeline is invoked through `WechatCollector.refresh_metrics`
+- Compatibility: existing public API paths and account/article product storage remain stable; handler-side shims expire in Phase 5
+- Engine semantics: start/stop/status/logs describe the in-process collector and never download, create a venv, spawn a process or bind port 5000
+- Runtime proof: current build PID `34496` serves inline mode on port 8765; port 5000 has no listener and legacy sidecar state stayed byte-identical
+- Passed: compileall/import, frontend build, 21 offline tests, full inline fixture HTTP contract and current-build L3 smoke
+- Deferred: real QR login, real Cookie and online collection remain L5 user acceptance
 
 ## Resume condition
 

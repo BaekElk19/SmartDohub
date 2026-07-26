@@ -50,10 +50,8 @@ try {
   $fetch = Invoke-RestMethod -Method Post "$base/api/wechat/accounts/fixture-account-5fab5f1d3efa/articles/fixture-article-001/fetch" -ContentType "application/json" -Body "{}"
   Assert-True ($fetch.content_text -like "Fixture article body*") "content fetch contract failed"
 
-  if (-not $WechatInlineCore) {
-    $metrics = Invoke-RestMethod -Method Post "$base/api/wechat/accounts/fixture-account-5fab5f1d3efa/metrics/refresh" -ContentType "application/json" -Body "{}"
-    Assert-True ($metrics.items[0].metrics.views -eq 42) "metrics refresh contract failed"
-  }
+  $metrics = Invoke-RestMethod -Method Post "$base/api/wechat/accounts/fixture-account-5fab5f1d3efa/metrics/refresh" -ContentType "application/json" -Body "{}"
+  Assert-True ($metrics.items[0].metrics.views -eq 42) "metrics refresh contract failed"
 
   $douyin = Invoke-RestMethod -Method Post "$base/api/collect" -ContentType "application/json" -Body (@{ input = "fixture"; limit = 30 } | ConvertTo-Json)
   Assert-True ($douyin.items[0].external_id -eq "fixture-video-001") "douyin collection contract failed"

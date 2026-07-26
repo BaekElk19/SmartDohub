@@ -187,3 +187,15 @@ class WechatFixtureClient:
         payload = copy.deepcopy(self.article_payload)
         payload["article"]["url"] = source_url
         return payload
+
+    async def refresh_metrics(self, account_id: str):
+        self._raise_collection_error()
+        payload = copy.deepcopy(self.article_payload)
+        article = payload["article"]
+        article["metrics"] = {"views": 42, "likes": 7, "shares": 3}
+        return {
+            "account": {**payload["account"], "fakeid": account_id},
+            "articles": [article],
+            "metrics": {article["article_id"]: article["metrics"]},
+            "run_state": {"metrics_last_run_at": "2026-01-02T03:04:05+00:00"},
+        }

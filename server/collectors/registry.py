@@ -17,7 +17,7 @@ _FACTORIES: dict[tuple[str, str], Callable[[], Collector]] = {
     ("inline", "douyin"): DouyinCollector,
     ("inline", "wechat"): WechatCollector,
 }
-_DEFAULT_MODES = {"douyin": "inline", "wechat": "legacy"}
+_DEFAULT_MODES = {"douyin": "inline", "wechat": "inline"}
 
 
 def collector_mode(mode: str | None = None, *, channel: str | None = None) -> str:
