@@ -15,7 +15,7 @@
       "upstream_commit": "42784ffc83a72a516bfe952153ad7e2a3998d16c",
       "observed_remote_head": "42784ffc83a72a516bfe952153ad7e2a3998d16c",
       "observed_remote_head_committed_at": "2025-10-12T15:30:31Z",
-      "integration_commit": "0b1ec3387faeee2f0cb023adba2a62179a9fceaf",
+      "integration_commit": "a36d76002afdb5aa4832e4145a1f087208cba3c6",
       "snapshot_sha256": "e6673e3cbdf512c3fea6577c66f36158d13adf2833afa1554ce8aa5dccd2dec6",
       "snapshot_files": 89,
       "snapshot_excludes": [

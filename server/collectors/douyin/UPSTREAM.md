@@ -8,7 +8,7 @@
 - Snapshot files: 89
 - Upstream base: `42784ffc83a72a516bfe952153ad7e2a3998d16c`
 - Integration branch: `integration/douyin-upstream`
-- Integration commit: `0b1ec3387faeee2f0cb023adba2a62179a9fceaf`
+- Integration commit: `a36d76002afdb5aa4832e4145a1f087208cba3c6`
 - Target subtree prefix: `server/collectors/douyin/upstream/`
 - Imported: `2026-07-26T00:45:00+08:00`
 
@@ -25,7 +25,7 @@ credentials, session/state files, `.env`, and `config.yaml` are excluded.
 
 - Added package boundaries and changed absolute `crawlers.*` imports to relative imports.
 - Replaced the credential-bearing YAML with an empty runtime template.
-- Made model import offline and optional QR/browser helper dependencies lazy.
+- Made all model imports offline and optional QR/browser helper dependencies lazy.
 - Made upstream Cookie update memory-only and removed credential logging.
 - Added proxy client construction compatible with both `httpx` 0.27 and 0.28.
 
