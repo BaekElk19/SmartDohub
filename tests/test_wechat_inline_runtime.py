@@ -263,6 +263,65 @@ class WechatInlineRuntimeTests(unittest.TestCase):
         self.assertEqual(300, scanned)
         self.assertEqual(300, total)
 
+    def test_resolver_matches_exact_aid_across_multiple_appmsgex_entries(self):
+        target = "2247484999_2"
+        publish_page = {
+            "total_count": 1,
+            "publish_list": [
+                {
+                    "publish_info": json.dumps(
+                        {
+                            "appmsgex": [
+                                {
+                                    "aid": "2247484999_1",
+                                    "title": "First article",
+                                    "link": "https://mp.weixin.qq.com/s/first",
+                                },
+                                {
+                                    "aid": target,
+                                    "title": "Target article",
+                                    "link": "https://mp.weixin.qq.com/s/target-second",
+                                },
+                            ]
+                        }
+                    )
+                }
+            ],
+        }
+        payload = {
+            "base_resp": {"ret": 0},
+            "publish_page": json.dumps(publish_page),
+        }
+        article = {"raw": {"aid": target}}
+        with patch.object(
+            service.collector_runtime,
+            "wechat_api_call",
+            return_value={
+                "total": 1,
+                "articles": [
+                    {
+                        "aid": "2247484999_1",
+                        "title": "First article",
+                        "link": "https://mp.weixin.qq.com/s/first",
+                    },
+                    {
+                        "aid": target,
+                        "title": "Target article",
+                        "link": "https://mp.weixin.qq.com/s/target-second",
+                    },
+                ],
+                "raw": payload,
+            },
+        ):
+            resolved, scanned, total = asyncio.run(
+                service.resolve_wechat_article_source("fixture-account-999db177c23e", article)
+            )
+
+        self.assertEqual("https://mp.weixin.qq.com/s/target-second", resolved["url"])
+        self.assertEqual(target, service.wechat_metric_msgid(resolved))
+        self.assertEqual(2, scanned)
+        self.assertEqual(2, total)
+
     def test_account_snapshot_concurrent_writes_preserve_all_fields(self):
         with tempfile.TemporaryDirectory() as temp:
             account_dir = Path(temp) / "fixture-account-999db177c23e"
@@ -282,6 +341,64 @@ class WechatInlineRuntimeTests(unittest.TestCase):
             self.assertEqual(100, len(snapshot["articles"]))
             self.assertTrue(all(f"meta_{index}" in snapshot["account"] for index in range(100)))
             self.assertTrue(all(f"run_{index}" in snapshot["run_state"] for index in range(100)))
+            self.assertEqual([], list(account_dir.rglob("*.tmp")))
+
+    def test_metrics_and_rich_content_concurrent_writes_preserve_both_semantics(self):
+        with tempfile.TemporaryDirectory() as temp:
+            account_dir = Path(temp) / "fixture-account-999db177c23e"
+            base = {
+                "article_id": "fixture-article",
+                "title": "Fixture article",
+                "url": "https://mp.weixin.qq.com/s/fixture",
+                "raw": {"aid": "2247485000_1"},
+            }
+            metrics_article = {
+                **base,
+                "content_fetched": False,
+                "metrics": {"msgid": "2247485000_1", "views": 42},
+            }
+            content_article = {
+                **base,
+                "content_fetched": True,
+                "content_path": "articles/fixture/article.md",
+                "plain_content_path": "articles/fixture/article.txt",
+                "content_fetched_at": "2026-07-28T00:00:00+00:00",
+                "content_html": "<p>Fixture body</p>",
+                "images": ["https://mmbiz.qpic.cn/fixture.jpg"],
+                "audios": [{"url": "https://res.wx.qq.com/voice/fixture"}],
+                "media": [
+                    {"type": "image", "url": "https://mmbiz.qpic.cn/fixture.jpg"},
+                    {"type": "audio", "url": "https://res.wx.qq.com/voice/fixture"},
+                ],
+            }
+
+            def write(index: int) -> None:
+                if index % 2:
+                    service.write_wechat_account_files(
+                        account_dir,
+                        {"fakeid": "fixture-account-999db177c23e"},
+                        [metrics_article],
+                        {"metrics_generation": index},
+                    )
+                else:
+                    service.write_wechat_account_files(
+                        account_dir,
+                        {"fakeid": "fixture-account-999db177c23e"},
+                        [content_article],
+                        {"content_generation": index},
+                    )
+
+            with ThreadPoolExecutor(max_workers=16) as pool:
+                list(pool.map(write, range(100)))
+
+            snapshot = json.loads((account_dir / "account_snapshot.json").read_text(encoding="utf-8"))
+            self.assertEqual(1, len(snapshot["articles"]))
+            stored = snapshot["articles"][0]
+            self.assertTrue(stored["content_fetched"])
+            self.assertEqual(42, stored["metrics"]["views"])
+            self.assertEqual(["image", "audio"], [item["type"] for item in stored["media"]])
+            self.assertIn("metrics_generation", snapshot["run_state"])
+            self.assertIn("content_generation", snapshot["run_state"])
             self.assertEqual([], list(account_dir.rglob("*.tmp")))
 
     def test_account_snapshot_commit_survives_interrupted_compatibility_write(self):

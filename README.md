@@ -1,6 +1,6 @@
 # SmartDohub — Creator OS
 
-Release candidate: `2.0.0-rc.2`. Both Douyin and WeChat collectors now run
+Release candidate: `2.0.0-rc.3`. Both Douyin and WeChat collectors now run
 inline in the SmartDohub process; the former vendor/sidecar runtime paths are no
 longer part of the product runtime.
 
@@ -76,7 +76,7 @@ raw snapshots remain under gitignored `data/collectors/`.
 
 The repository and package pass the credential-free L0-L4 gates: compile,
 offline tests, production build, fixture HTTP contracts, current-build API
-smoke, package audit and isolated cold start. The WeChat `rc.2` collector adds
+smoke, package audit and isolated cold start. The WeChat `rc.3` collector adds
 explicit public/owned-authenticated fetch modes, structured recovery states,
 resumable history/content jobs, atomic account snapshots, and ordered rich
 media. Before promoting this release candidate to `2.0.0`, complete every

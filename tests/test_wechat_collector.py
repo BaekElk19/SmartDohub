@@ -33,6 +33,7 @@ from server.collectors.wechat.upstream.core.client import (
     WechatRateLimited,
     WechatUpstreamTimeout,
     WechatVerificationRequired,
+    parse_publish_page,
 )
 from server.collectors.wechat.upstream.utils.auth_manager import CredentialRecord
 from server.collectors.wechat.upstream.utils.content_processor import extract_content
@@ -197,6 +198,41 @@ class WechatCollectorTests(unittest.TestCase):
         self.assertEqual(62, result["total"])
         self.assertEqual([0, 20, 40, 60], [begin for begin, _count, _query in requests])
         self.assertEqual("2247483842_1", result["articles"][42]["aid"])
+
+    def test_publish_page_keeps_all_appmsgex_entries_for_exact_aid_matching(self):
+        payload = {
+            "base_resp": {"ret": 0},
+            "publish_page": json.dumps(
+                {
+                    "total_count": 1,
+                    "publish_list": [
+                        {
+                            "publish_info": json.dumps(
+                                {
+                                    "appmsgex": [
+                                        {
+                                            "aid": "2247484999_1",
+                                            "title": "First article",
+                                            "link": "https://mp.weixin.qq.com/s/first",
+                                        },
+                                        {
+                                            "aid": "2247484999_2",
+                                            "title": "Second article",
+                                            "link": "https://mp.weixin.qq.com/s/second",
+                                        },
+                                    ]
+                                }
+                            )
+                        }
+                    ],
+                }
+            ),
+        }
+
+        articles = parse_publish_page(payload)
+
+        self.assertEqual(["2247484999_1", "2247484999_2"], [item["aid"] for item in articles])
+        self.assertEqual("https://mp.weixin.qq.com/s/second", articles[1]["link"])
 
     def test_public_article_fetch_does_not_send_admin_credentials_or_false_positive_verification(self):
         html = """
@@ -466,6 +502,32 @@ class WechatCollectorTests(unittest.TestCase):
         self.assertEqual(200, response.status_code)
         self.assertEqual(3, client.calls)
         self.assertEqual(2, sleep.await_count)
+
+    def test_transport_timeout_maps_to_retryable_structured_error_without_secret(self):
+        sentinel = "SENTINEL_TIMEOUT_TOKEN_STAGE4"
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            raise httpx.ReadTimeout("fixture timeout", request=request)
+
+        client = WechatCoreClient(
+            CredentialRecord(
+                sentinel,
+                "session=SENTINEL_TIMEOUT_COOKIE_STAGE4",
+                fakeid="fixture-account-999db177c23e",
+                expire_time=4102444800000,
+            ),
+            client_factory=lambda **kwargs: httpx.AsyncClient(
+                transport=httpx.MockTransport(handler),
+                **kwargs,
+            ),
+        )
+        with self.assertRaises(WechatUpstreamTimeout) as caught:
+            asyncio.run(client.search_accounts("fixture"))
+
+        payload = json.dumps(caught.exception.to_dict(), ensure_ascii=False)
+        self.assertEqual(504, caught.exception.status)
+        self.assertTrue(caught.exception.detail["retryable"])
+        self.assertNotIn(sentinel, payload)
 
     def test_rich_media_fixtures_cover_standard_type7_type8_type10_and_mpvoice(self):
         cases = [

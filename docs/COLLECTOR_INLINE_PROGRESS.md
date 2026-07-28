@@ -1,8 +1,8 @@
 ---
 current_phase: 7
 last_completed_phase: 6
-last_version: "2.0.0-rc.2"
-last_commit: "v2.0.0-rc.2^{commit}"
+last_version: "2.0.0-rc.3"
+last_commit: "v2.0.0-rc.3^{commit}"
 last_commit_kind: "symbolic release anchor; resolves to the tagged HEAD without a self-referential commit hash"
 branch: "refactor/collector-inline-v2"
 douyin_upstream_commit: "42784ffc83a72a516bfe952153ad7e2a3998d16c"
@@ -37,14 +37,19 @@ tests_passed:
   - "Phase 7 rc.2 L3: current-build contract-smoke-l0.ps1 and fixture contract-smoke-collectors.ps1"
   - "Phase 7 rc.2 L4: tracked-file package audit, full empty-venv dependency install, package bootstrap, 50 package tests, package production build and isolated package HTTP smoke"
   - "Phase 7 rc.2 L5 partial: authenticated status, QR image, search, 64-article pagination, public/owned content boundary, rich media, metrics and invalid-fakeid real-platform checks"
+  - "Phase 7 rc.3 L0: compileall and production TypeScript/Vite build"
+  - "Phase 7 rc.3 L1/L2: 54 deterministic tests including timeout, multi-appmsg exact match and metrics/content concurrency semantics"
+  - "Phase 7 rc.3 L3: current-build contract-smoke-l0.ps1 and fixture contract-smoke-collectors.ps1"
+  - "Phase 7 rc.3 L4: tracked-file audit, package bootstrap from an empty venv, 54 package tests, production build, runtime engine/parser/TLS health and isolated package HTTP smoke"
+  - "Phase 7 rc.3 L5 partial: inline-login provenance, fresh QR/unscanned rejection, controlled expiry/recovery and owned/public July parity"
 tests_skipped:
-  - "L5 WeChat: fresh administrator QR scan/bizlogin, deliberately triggered verification/CAPTCHA, expired credential and upstream 429/5xx/timeout"
+  - "L5 WeChat: fresh administrator QR scan approval and deliberately triggered real verification/CAPTCHA or upstream 429/5xx/timeout"
   - "L5 Douyin: real Cookie/collection/detail/comments/download acceptance remains unchanged from Phase 6"
 open_risks:
   - "Phase 0 local snapshot differs from the observed upstream HEAD; integration branch records the curated overlay"
   - "Real platforms may drift, expire credentials, require CAPTCHA or add verification; the remaining interactive and fault-injection rows stay user-owned"
 blocked_reason: ""
-next_action: "User completes the remaining interactive WeChat and Douyin L5 rows before 2.0.0"
+next_action: "User completes the remaining interactive/hazardous WeChat and unchanged Douyin L5 rows before 2.0.0"
 ---
 
 # Collector Inline Migration Progress
@@ -154,7 +159,7 @@ Provenance freeze:
 
 ### Phase 7 repair candidate complete through L0-L4
 
-- Version: `2.0.0-rc.2`
+- Version: `2.0.0-rc.3`
 - WeChat contract: explicit `public` and `owned_authenticated` content modes,
   exact credential/account binding, stable availability and retry states, TLS-on
   transport, secret redaction and actual dependency health.
@@ -170,7 +175,11 @@ Provenance freeze:
   diagnostics; the no-op start/stop controls are gone.
 - L5 real-platform evidence: existing authentication and QR image, exact account
   search, 4 pages/64 unique articles, public July content, owned May old content,
-  public privacy boundary, ordered image/audio fields and 62 matched metric rows.
+  owned/public July parity, public privacy boundary, ordered image/audio fields,
+  62 matched metric rows and controlled expired-credential 401/recovery.
+- Login evidence: the current valid credential records `inline-login` provenance;
+  a fresh server-side session and QR image pass, while an unscanned bizlogin is
+  rejected without changing the valid credential.
 - L5-found fix: an unknown fakeid could be ignored by upstream and return the
   owned list. Collection now requires owned-credential equality or a persisted
   exact `searchbiz` identity; real repro now returns `WECHAT_INVALID_ACCOUNT`

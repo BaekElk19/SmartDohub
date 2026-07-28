@@ -2,7 +2,7 @@
 
 Date: 2026-07-28
 
-Candidate: `2.0.0-rc.2`
+Candidate: `2.0.0-rc.3`
 
 Scope: user-controlled local account; all recorded evidence is reduced to status,
 counts, content lengths and capability fields. No account name, fakeid, article URL,
@@ -17,19 +17,21 @@ deliverable therefore remains a release candidate.
 
 | Scenario | Result | Redacted evidence |
 |---|---|---|
-| Existing authenticated session | PASS | status `authenticated`; not expired |
+| Existing authenticated session | PASS | status `authenticated`; not expired; persisted source is `inline-login` |
 | Fresh login session and QR image | PASS | HTTP 200/200, image response, 5,811 bytes |
-| Fresh QR scan and `bizlogin` completion | PENDING USER | requires the administrator to scan and approve a new login |
+| Fresh QR scan and `bizlogin` completion | SPLIT EVIDENCE / USER REPEAT PENDING | the current valid credential proves a prior real inline `bizlogin`; fresh session/QR passes; unscanned `bizlogin` returns 400 and leaves the credential byte-identical; repeating administrator approval requires a new scan |
 | Account search | PASS | 5 results; exact fakeid match for the owned account |
 | More-than-20 pagination | PASS | 4 pages, 64 articles, 64 unique identities, all URLs present |
-| July public article | PASS | `public`, available, 3,126 text chars, 2 images, 4 audios, 6 ordered media entries |
+| July public and owned article parity | PASS | both `public` and `owned_authenticated` are available with 3,126 text chars, 8,370 HTML chars, 2 images, 4 audios and 6 ordered media entries |
 | May owned old article | PASS | `owned_authenticated`, available, 13,865 text chars, 1 audio |
 | Same May article via public mode | PASS | HTTP 422, `WECHAT_PRIVACY_RESTRICTED` |
 | Owned metrics refresh | PASS | 62 available and 62 matched articles from `mp_backend` |
 | Invalid fakeid | PASS AFTER FIX | initial real response incorrectly reused the owned list; fixed to HTTP 422 `WECHAT_INVALID_ACCOUNT` before article request and without creating account storage |
 | Verification/CAPTCHA recovery | OFFLINE PASS / REAL PENDING | deterministic fixture pauses the credential; deliberately triggering a real challenge is not safe |
-| Expired credential recovery | OFFLINE PASS / REAL PENDING | deterministic 401/logout/session tests pass; expiring the working user credential was not performed |
+| Expired credential recovery | PASS, CONTROLLED REAL CREDENTIAL | temporary past expiry produced status `expired` and HTTP 401 `WECHAT_AUTH_REQUIRED`; original credential was restored byte-for-byte, temporary backup removed, process restarted and exact real search passed |
 | 429/5xx/timeout recovery | OFFLINE PASS / REAL PENDING | bounded retry count, backoff and stable errors are deterministic; platform faults were not deliberately induced |
+| Multiple `appmsgex` and exact `aid/msgid` | PASS, DETERMINISTIC | all entries are retained and the requested second aid resolves to its own URL |
+| Metrics/content concurrent writes | PASS, DETERMINISTIC | 100 same-account writes retain both metrics and ordered rich-media/content fields |
 | Pure image/type 7/8/10/`mpvoice` | OFFLINE PASS | core, contract, JSON, Markdown and UI fields retain ordered media |
 
 ## L5 defect and closure
