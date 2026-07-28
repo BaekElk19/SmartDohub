@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react"
 import {
   BarChart3,
+  Columns2,
   Database,
   Newspaper,
   Search,
@@ -13,10 +14,11 @@ import { DouyinLoopPage } from "@/pages/DouyinLoopPage"
 import { WechatLoopPage } from "@/pages/WechatLoopPage"
 import { WechatCollectPage } from "@/pages/WechatCollectPage"
 import { SettingsPage } from "@/pages/SettingsPage"
+import { WechatFormatPage } from "@/pages/WechatFormatPage"
 import { Tabs, TabsContent } from "@/components/ui/tabs"
 
-type TabValue = "douyin" | "wechat" | "topics" | "douyin-loop" | "wechat-loop" | "ai-settings"
-type Stage = "collect" | "topics" | "loop" | "settings"
+type TabValue = "douyin" | "wechat" | "topics" | "douyin-loop" | "wechat-loop" | "wechat-format" | "ai-settings"
+type Stage = "collect" | "topics" | "loop" | "format" | "settings"
 type Channel = "douyin" | "wechat"
 
 const STAGES = [
@@ -54,7 +56,7 @@ function parseHashState() {
 
 function tabFromHash(): TabValue {
   const value = parseHashState().tab
-  if (["douyin", "wechat", "topics", "douyin-loop", "wechat-loop", "ai-settings"].includes(value)) {
+  if (["douyin", "wechat", "topics", "douyin-loop", "wechat-loop", "wechat-format", "ai-settings"].includes(value)) {
     return value as TabValue
   }
   return "douyin"
@@ -63,6 +65,7 @@ function tabFromHash(): TabValue {
 function stageFromTab(tab: TabValue): Stage {
   if (tab === "topics") return "topics"
   if (tab === "douyin-loop" || tab === "wechat-loop") return "loop"
+  if (tab === "wechat-format") return "format"
   if (tab === "ai-settings") return "settings"
   return "collect"
 }
@@ -92,6 +95,7 @@ function filteredHashParamsForTab(tab: TabValue, source: URLSearchParams) {
     topics: ["topicsTab", "topicTargetForm"],
     "douyin-loop": ["douyinLoopTab"],
     "wechat-loop": ["wechatLoopTab"],
+    "wechat-format": [],
     "ai-settings": [],
   }
   for (const key of keysByTab[tab]) {
@@ -119,6 +123,12 @@ function pageMeta(stage: Stage, channel: Channel) {
     return {
       title: `${channelLabel} · 闭环工作台`,
       description: "推进最终稿、发布前预测和发布后复盘，持续校准评分标准。",
+    }
+  }
+  if (stage === "format") {
+    return {
+      title: "公众号排版",
+      description: "把 Markdown 转成适配微信公众号编辑器的固定格式富文本。",
     }
   }
   return {
@@ -209,8 +219,9 @@ export default function App() {
           </div>
         </div>
 
-        <nav aria-label="内容工作流" className="grid grid-cols-3 gap-2 p-3 lg:block lg:flex-1 lg:space-y-1">
-          {STAGES.map((item, index) => {
+        <nav aria-label="内容工作流" className="p-3 lg:flex-1">
+          <div className="grid grid-cols-3 gap-2 lg:block lg:space-y-1">
+            {STAGES.map((item, index) => {
             const Icon = item.icon
             const active = activeStage === item.value
             return (
@@ -244,7 +255,30 @@ export default function App() {
                 </span>
               </button>
             )
-          })}
+            })}
+          </div>
+
+          <div className="mt-3 border-t pt-3">
+            <div className="mb-2 hidden px-3 text-xs font-medium text-muted-foreground lg:block">工具</div>
+            <button
+              type="button"
+              aria-current={activeStage === "format" ? "page" : undefined}
+              onClick={() => setAppTab("wechat-format")}
+              className={`group flex w-full min-w-0 items-center justify-center gap-2 rounded-lg border px-3 py-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 lg:justify-start lg:gap-3 ${
+                activeStage === "format"
+                  ? "border-border bg-background text-foreground shadow-sm"
+                  : "border-transparent text-muted-foreground hover:bg-background/70 hover:text-foreground"
+              }`}
+            >
+              <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-md ${activeStage === "format" ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground group-hover:text-foreground"}`}>
+                <Columns2 className="h-3.5 w-3.5" aria-hidden="true" />
+              </span>
+              <span className="min-w-0">
+                <span className="block text-sm font-medium">公众号排版</span>
+                <span className="mt-0.5 hidden text-xs text-muted-foreground lg:block">Markdown 转富文本</span>
+              </span>
+            </button>
+          </div>
         </nav>
 
         <div className="border-t p-3">
@@ -325,6 +359,9 @@ export default function App() {
             </TabsContent>
             <TabsContent value="wechat" className="mt-0">
               <WechatCollectPage />
+            </TabsContent>
+            <TabsContent value="wechat-format" className="mt-0">
+              <WechatFormatPage />
             </TabsContent>
             <TabsContent value="ai-settings" className="mt-0">
               <SettingsPage />
