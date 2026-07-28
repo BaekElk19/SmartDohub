@@ -108,7 +108,7 @@ def extract_content(html: str) -> str:
     For image-text messages (item_show_type=8), short posts (item_show_type=10),
     and audio share pages (item_show_type=7), delegates to helpers.
     """
-    from utils.helpers import (
+    from .helpers import (
         is_image_text_message, _extract_image_text_content,
         is_short_content_message, _extract_short_content,
         is_audio_message, _extract_audio_content,

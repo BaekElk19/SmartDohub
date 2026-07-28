@@ -29,6 +29,19 @@ import adapters as smart_adapters
 from server.paths import *  # noqa: F403
 from server.errors import CheatApiError, DimensionMismatchError, api_error
 from server.collectors import runtime as collector_runtime
+from server.collectors import CollectorError
+from server.collectors.contracts import Capability
+from server.collectors.storage import CollectorStorage, _path_lock
+from server.collectors.wechat.security import redact_text
+from server.collectors.wechat.runtime_state import credential_key, wechat_request_policy, wechat_runtime_state
+from server.collectors.wechat.upstream.core.client import (
+    WechatInvalidAccount,
+    WechatNetworkUnavailable,
+    WechatPlatformError,
+    WechatRateLimited,
+    WechatUpstreamTimeout,
+    WechatVerificationRequired,
+)
 from server.profiles import (  # noqa: F401
     PROFILE_ALIASES,
     CONTENT_PROFILES,

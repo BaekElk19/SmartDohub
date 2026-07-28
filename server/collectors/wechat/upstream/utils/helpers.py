@@ -344,6 +344,7 @@ def _extract_audio_content(html: str) -> Dict:
     from bs4 import BeautifulSoup
 
     audio_items = []
+    images = []
 
     # Pattern 1: <mpvoice voice_encode_fileid="..." name="..." .../>
     for m in re.finditer(
@@ -384,6 +385,10 @@ def _extract_audio_content(html: str) -> Dict:
     if js_match:
         try:
             soup = BeautifulSoup(js_match.group(1), 'html.parser')
+            for image in soup.find_all('img'):
+                image_url = image.get('data-src') or image.get('src') or ''
+                if image_url and not image_url.startswith('data:') and image_url not in images:
+                    images.append(image_url)
             for tag in soup.find_all(['mpvoice', 'mp-common-mpaudio']):
                 tag.decompose()
             text_content = soup.get_text(separator='\n', strip=True)
@@ -395,6 +400,9 @@ def _extract_audio_content(html: str) -> Dict:
             line = line.strip()
             if line:
                 html_parts.append(f'<p style="margin:0 0 8px;line-height:1.8">{html_module.escape(line)}</p>')
+
+    for image_url in images:
+        html_parts.append(f'<p><img src="{html_module.escape(image_url)}" data-src="{html_module.escape(image_url)}" /></p>')
 
     for i, audio in enumerate(audio_items):
         dur_str = ''
@@ -427,7 +435,7 @@ def _extract_audio_content(html: str) -> Dict:
     return {
         'content': content,
         'plain_content': '\n'.join(plain_parts),
-        'images': [],
+        'images': images,
         'audios': audio_items,
     }
 
@@ -530,6 +538,19 @@ def _extract_audio_share_content(html: str) -> Dict:
     }
 
 
+def _ordered_media(html: str, images: list[str], audios: list[Dict]) -> list[Dict]:
+    ordered: list[tuple[int, Dict]] = []
+    for image in images:
+        position = html.find(image)
+        ordered.append((position if position >= 0 else len(html), {"type": "image", "url": image}))
+    for audio in audios:
+        url = str(audio.get("url") or "")
+        mediaid = url.split("mediaid=", 1)[-1] if "mediaid=" in url else url
+        position = html.find(mediaid)
+        ordered.append((position if position >= 0 else len(html), {"type": "audio", **audio}))
+    return [item for _position, item in sorted(ordered, key=lambda entry: entry[0])]
+
+
 def extract_article_info(html: str, params: Optional[Dict] = None) -> Dict:
     """
     从HTML中提取文章信息
@@ -588,30 +609,38 @@ def extract_article_info(html: str, params: Optional[Dict] = None) -> Dict:
     # 优先处理特殊类型（按 item_show_type 判断）
     item_type = get_item_show_type(html)
     
+    audios = []
+    content_type = 'article'
     if item_type == '7':
         # item_show_type=7: 音频/视频分享页面（动态Vue应用）
         audio_share_data = _extract_audio_share_content(html)
         content = audio_share_data['content']
         images = audio_share_data['images']
         plain_content = audio_share_data['plain_content']
+        audios = audio_share_data.get('audios') or []
+        content_type = 'audio_share'
     elif item_type == '8' or is_image_text_message(html):
         # item_show_type=8: 图文消息
         img_text_data = _extract_image_text_content(html)
         content = img_text_data['content']
         images = img_text_data['images']
         plain_content = img_text_data['plain_content']
+        content_type = 'image_text'
     elif item_type == '10' or is_short_content_message(html):
         # item_show_type=10: 短内容/转发消息
         short_data = _extract_short_content(html)
         content = short_data['content']
         images = short_data['images']
         plain_content = short_data['plain_content']
+        content_type = 'short'
     elif is_audio_message(html):
         # 音频文章（mpvoice / mp-common-mpaudio）
         audio_data = _extract_audio_content(html)
         content = audio_data['content']
         images = audio_data['images']
         plain_content = audio_data['plain_content']
+        audios = audio_data.get('audios') or []
+        content_type = 'audio'
     else:
         content = ''
         images = []
@@ -651,7 +680,33 @@ def extract_article_info(html: str, params: Optional[Dict] = None) -> Dict:
         content = re.sub(r'<script[^>]*>[\s\S]*?</script>', '', content, flags=re.IGNORECASE)
         plain_content = html_to_text(content) if content else ''
 
-    __biz = params.get('__biz', 'unknown') if params else 'unknown'
+    params = params or {}
+
+    def identity_value(current: str, patterns: list[str]) -> str:
+        if current:
+            return str(current)
+        for pattern in patterns:
+            match = re.search(pattern, html)
+            if match:
+                return _jsdecode_unescape(match.group(1))
+        return ''
+
+    __biz = identity_value(str(params.get('__biz') or params.get('biz') or ''), [
+        r'(?:var\s+)?biz\s*[:=]\s*["\']([^"\']+)["\']',
+        r'__biz=([^&"\']+)',
+    ])
+    mid = identity_value(str(params.get('mid') or ''), [
+        r'(?:var\s+)?(?:mid|appmsgid)\s*[:=]\s*["\']([^"\']+)["\']',
+        r'(?:[?&]|&amp;)mid=([^&"\']+)',
+    ])
+    idx = identity_value(str(params.get('idx') or ''), [
+        r'(?:var\s+)?(?:idx|itemidx)\s*[:=]\s*["\']([^"\']+)["\']',
+        r'(?:[?&]|&amp;)idx=([^&"\']+)',
+    ])
+    sn = identity_value(str(params.get('sn') or ''), [
+        r'(?:var\s+)?sn\s*[:=]\s*["\']([^"\']+)["\']',
+        r'(?:[?&]|&amp;)sn=([^&"\']+)',
+    ])
     publish_time_str = ''
     if publish_time > 0:
         from datetime import datetime
@@ -663,10 +718,19 @@ def extract_article_info(html: str, params: Optional[Dict] = None) -> Dict:
         'content': content,
         'plain_content': plain_content,
         'images': images,
+        'audios': audios,
+        'media': _ordered_media(html, images, audios),
+        'content_type': content_type,
+        'item_show_type': item_type or '',
         'author': author,
         'publish_time': publish_time,
         'publish_time_str': publish_time_str,
-        '__biz': __biz
+        '__biz': __biz,
+        'biz': __biz,
+        'mid': mid,
+        'idx': idx,
+        'sn': sn,
+        'identity': ':'.join(value for value in (__biz, mid, idx, sn) if value),
     }
 
 def has_article_content(html: str) -> bool:

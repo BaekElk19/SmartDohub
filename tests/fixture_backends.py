@@ -172,20 +172,28 @@ class WechatFixtureClient:
         payload["query"] = query
         return payload
 
-    async def collect_account(self, account_id: str, limit: int):
+    async def collect_account(self, account_id: str, limit: int, *, begin: int = 0, keyword: str = ""):
         self._raise_collection_error()
         payload = copy.deepcopy(self.article_payload)
         payload["account"]["fakeid"] = account_id
         return {
             "account": payload["account"],
             "articles": [payload["article"]][:limit],
+            "total": 1,
+            "begin": begin,
+            "count": 1,
+            "keyword": keyword,
             "run_state": {"last_run_at": "2026-01-02T03:04:05+00:00"},
         }
 
-    async def fetch_content(self, source_url: str):
+    async def fetch_content(self, source_url: str, *, access_scope: str = "public", account_id: str = ""):
         self._raise_collection_error()
         payload = copy.deepcopy(self.article_payload)
         payload["article"]["url"] = source_url
+        payload["access_scope"] = access_scope
+        payload["fetch_mode"] = access_scope
+        payload["availability"] = "available"
+        payload["retryable"] = False
         return payload
 
     async def refresh_metrics(self, account_id: str):

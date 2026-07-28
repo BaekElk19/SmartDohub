@@ -1,4 +1,6 @@
 # part 03_wechat.py
+WECHAT_JOB_MANAGER_INSTANCE = None
+
 def read_wechat_config() -> dict[str, Any]:
     saved = read_json(WECHAT_CONFIG_PATH, {})
     timeout = float(saved.get("timeout") or os.environ.get("SMARTDOHUB_WECHAT_API_TIMEOUT") or "45")
@@ -18,6 +20,28 @@ def update_wechat_config(body: dict[str, Any]) -> dict[str, Any]:
 
 def public_wechat_config() -> dict[str, Any]:
     return {**read_wechat_config(), "managed": False}
+
+
+async def wechat_backend_request(client: httpx.AsyncClient, method: str, url: str, **kwargs: Any) -> httpx.Response:
+    try:
+        response = await wechat_request_policy.request(client, method, url, retries=2, **kwargs)
+    except httpx.TimeoutException:
+        raise WechatUpstreamTimeout("WeChat metrics request timed out.", capability=Capability.REFRESH_METRICS) from None
+    except httpx.TransportError:
+        raise WechatNetworkUnavailable("WeChat metrics endpoint is not reachable.", capability=Capability.REFRESH_METRICS) from None
+    if response.status_code == 429:
+        retry_text = response.headers.get("retry-after") or ""
+        raise WechatRateLimited(
+            "WeChat rate limited the metrics request.",
+            capability=Capability.REFRESH_METRICS,
+            retry_after=int(retry_text) if retry_text.isdigit() else None,
+        )
+    if response.status_code >= 400:
+        raise WechatPlatformError(
+            f"WeChat metrics endpoint returned HTTP {response.status_code}.",
+            capability=Capability.REFRESH_METRICS,
+        )
+    return response
 
 
 def unwrap_wechat_data(payload: Any) -> Any:
@@ -158,18 +182,27 @@ def merge_wechat_articles(existing: list[dict[str, Any]], incoming: list[dict[st
 
 def write_wechat_account_files(account_dir: Path, account_meta: dict[str, Any], articles: list[dict[str, Any]], run_state: dict[str, Any]) -> None:
     account_dir.mkdir(parents=True, exist_ok=True)
-    (account_dir / "account_metadata.json").write_text(
-        json.dumps(account_meta, ensure_ascii=False, indent=2, default=json_default),
-        encoding="utf-8",
-    )
-    (account_dir / "articles_index.json").write_text(
-        json.dumps(articles, ensure_ascii=False, indent=2, default=json_default),
-        encoding="utf-8",
-    )
-    (account_dir / "run_state.json").write_text(
-        json.dumps(run_state, ensure_ascii=False, indent=2, default=json_default),
-        encoding="utf-8",
-    )
+    storage = CollectorStorage(account_dir)
+    with _path_lock(account_dir / "account_snapshot.json"):
+        current_meta = storage.read_json(account_dir / "account_metadata.json", {}) or {}
+        current_articles = storage.read_json(account_dir / "articles_index.json", []) or []
+        current_run_state = storage.read_json(account_dir / "run_state.json", {}) or {}
+        merged_meta = {**current_meta, **account_meta}
+        merged_articles = merge_wechat_articles(current_articles, articles)
+        merged_run_state = {**current_run_state, **run_state}
+        storage.write_json(account_dir / "account_metadata.json", merged_meta)
+        storage.write_json(account_dir / "articles_index.json", merged_articles)
+        storage.write_json(account_dir / "run_state.json", merged_run_state)
+        storage.write_json(
+            account_dir / "account_snapshot.json",
+            {
+                "schema_version": 1,
+                "committed_at": now_iso(),
+                "account": merged_meta,
+                "articles": merged_articles,
+                "run_state": merged_run_state,
+            },
+        )
 
 
 def list_wechat_accounts() -> list[dict[str, Any]]:
@@ -245,6 +278,55 @@ def public_wechat_run_state(run_state: dict[str, Any]) -> dict[str, Any]:
     return {key: value for key, value in (run_state or {}).items() if key != "api_base"}
 
 
+async def validate_wechat_collection_account(
+    fakeid: str,
+    nickname: str,
+    existing_meta: dict[str, Any],
+) -> dict[str, Any]:
+    """Bind article-list requests to a credential-owned or search-verified account."""
+    credentials = collector_runtime.wechat_credentials()
+    credential_fakeid = str(credentials.get("fakeid") or "").strip()
+    if fakeid == credential_fakeid:
+        return {
+            "fakeid": fakeid,
+            "nickname": nickname or str(credentials.get("nickname") or existing_meta.get("nickname") or fakeid),
+            "alias": str(existing_meta.get("alias") or ""),
+            "identity_source": "owned_credential",
+            "identity_validated_fakeid": fakeid,
+            "identity_validated_at": now_iso(),
+        }
+
+    if (
+        str(existing_meta.get("identity_validated_fakeid") or "") == fakeid
+        and str(existing_meta.get("identity_source") or "") == "searchbiz"
+    ):
+        return existing_meta
+
+    query = nickname or str(existing_meta.get("nickname") or "").strip()
+    if not query or query == fakeid:
+        raise WechatInvalidAccount("The selected WeChat account identity could not be verified.")
+    search = await search_wechat_accounts(query)
+    match = next(
+        (
+            item
+            for item in search.get("accounts") or []
+            if str(item.get("fakeid") or "") == fakeid
+        ),
+        None,
+    )
+    if not match:
+        raise WechatInvalidAccount("The selected WeChat account identity could not be verified.")
+    return {
+        **existing_meta,
+        "fakeid": fakeid,
+        "nickname": str(match.get("nickname") or query),
+        "alias": str(match.get("alias") or existing_meta.get("alias") or ""),
+        "identity_source": "searchbiz",
+        "identity_validated_fakeid": fakeid,
+        "identity_validated_at": now_iso(),
+    }
+
+
 async def collect_wechat_articles(body: dict[str, Any]) -> dict[str, Any]:
     fakeid = str(body.get("fakeid") or "").strip()
     if not fakeid:
@@ -254,20 +336,22 @@ async def collect_wechat_articles(body: dict[str, Any]) -> dict[str, Any]:
     keyword = str(body.get("keyword") or "").strip()
     begin = max(0, int(body.get("begin") or 0))
     count = max(1, min(int(body.get("count") or 20), 100))
+    account_dir = safe_wechat_account_dir(fakeid)
+    existing_meta = read_json(account_dir / "account_metadata.json", {})
+    verified_meta = await validate_wechat_collection_account(fakeid, nickname, existing_meta)
     params: dict[str, Any] = {"fakeid": fakeid, "begin": begin, "count": count}
     if keyword:
         params["keyword"] = keyword
     payload = await collector_runtime.wechat_api_call("GET", "/api/public/articles", params=params)
     incoming = [normalize_wechat_article(item) for item in extract_wechat_list(payload, ("list", "articles", "items", "app_msg_list"))]
 
-    account_dir = safe_wechat_account_dir(fakeid)
     existing = read_json(account_dir / "articles_index.json", [])
     articles = merge_wechat_articles(existing, incoming)
     account_meta = {
-        **read_json(account_dir / "account_metadata.json", {}),
+        **verified_meta,
         "fakeid": fakeid,
-        "nickname": nickname or read_json(account_dir / "account_metadata.json", {}).get("nickname") or fakeid,
-        "alias": alias or read_json(account_dir / "account_metadata.json", {}).get("alias") or "",
+        "nickname": str(verified_meta.get("nickname") or nickname or fakeid),
+        "alias": alias or str(verified_meta.get("alias") or ""),
         "updated_at": now_iso(),
         "source": "wechat-download-api",
     }
@@ -279,7 +363,73 @@ async def collect_wechat_articles(body: dict[str, Any]) -> dict[str, Any]:
         "incoming_count": len(incoming),
     }
     write_wechat_account_files(account_dir, account_meta, articles, run_state)
-    return {"account": account_meta, "articles": articles, "run_state": run_state}
+    return {
+        "account": account_meta,
+        "articles": articles,
+        "page_articles": incoming,
+        "total": int(payload.get("total") or len(articles)),
+        "next_begin": int(payload.get("next_begin") or (begin + len(incoming))),
+        "run_state": run_state,
+    }
+
+
+def wechat_job_manager():
+    global WECHAT_JOB_MANAGER_INSTANCE
+    if WECHAT_JOB_MANAGER_INSTANCE is None:
+        from server.wechat_jobs import WechatJobManager
+
+        async def history_page(account_id: str, cursor: int, page_size: int) -> dict[str, Any]:
+            result = await collect_wechat_articles({"fakeid": account_id, "begin": cursor, "count": page_size})
+            return {
+                "articles": result["page_articles"],
+                "total": result["total"],
+                "next_begin": result["next_begin"],
+            }
+
+        WECHAT_JOB_MANAGER_INSTANCE = WechatJobManager(
+            DATA_ROOT / "wechat_jobs",
+            history_page,
+            fetch_wechat_article_content,
+        )
+    return WECHAT_JOB_MANAGER_INSTANCE
+
+
+def list_wechat_jobs(account_id: str = "") -> dict[str, Any]:
+    return {"jobs": wechat_job_manager().list(account_id)}
+
+
+def get_wechat_job(job_id: str) -> dict[str, Any]:
+    return wechat_job_manager().get(job_id)
+
+
+def start_wechat_history_job(body: dict[str, Any]) -> dict[str, Any]:
+    fakeid = str(body.get("fakeid") or "").strip()
+    if not fakeid:
+        raise ValueError("缺少公众号 fakeid。")
+    return wechat_job_manager().start_history(fakeid, page_size=int(body.get("page_size") or 100))
+
+
+def start_wechat_content_job(body: dict[str, Any]) -> dict[str, Any]:
+    fakeid = str(body.get("fakeid") or "").strip()
+    if not fakeid:
+        raise ValueError("缺少公众号 fakeid。")
+    requested = [str(value) for value in (body.get("article_ids") or []) if value]
+    if not requested:
+        account_dir = safe_wechat_account_dir(fakeid)
+        requested = [
+            str(item.get("article_id"))
+            for item in read_json(account_dir / "articles_index.json", [])
+            if item.get("article_id") and not item.get("content_fetched")
+        ]
+    return wechat_job_manager().start_content(fakeid, requested)
+
+
+def cancel_wechat_job(job_id: str) -> dict[str, Any]:
+    return wechat_job_manager().cancel(job_id)
+
+
+def resume_wechat_job(job_id: str) -> dict[str, Any]:
+    return wechat_job_manager().resume(job_id)
 
 
 def get_wechat_article_record(fakeid: str, article_id: str) -> tuple[Path, dict[str, Any], list[dict[str, Any]]]:
@@ -308,6 +458,45 @@ def article_plain_text_from_payload(payload: dict[str, Any]) -> str:
     text = html_unescape(text)
     lines = [line.strip() for line in text.splitlines()]
     return "\n".join(line for line in lines if line).strip()
+
+
+def wechat_rich_fields(detail: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "content_html": str(detail.get("content_html") or detail.get("content") or ""),
+        "content_type": str(detail.get("content_type") or "article"),
+        "images": [str(value) for value in (detail.get("images") or []) if value],
+        "audios": [dict(value) for value in (detail.get("audios") or []) if isinstance(value, dict)],
+        "media": [dict(value) for value in (detail.get("media") or []) if isinstance(value, dict)],
+        "biz": str(detail.get("biz") or detail.get("__biz") or ""),
+        "mid": str(detail.get("mid") or ""),
+        "idx": str(detail.get("idx") or ""),
+        "sn": str(detail.get("sn") or ""),
+        "identity": str(detail.get("identity") or ""),
+    }
+
+
+def render_wechat_article_markdown(
+    *,
+    title: str,
+    source_lines: list[str],
+    digest: str,
+    plain_text: str,
+    detail: dict[str, Any],
+) -> str:
+    rich = wechat_rich_fields(detail)
+    lines = [f"# {title}", "", "## 来源", "", *source_lines, "", "## 摘要", "", digest or "-", ""]
+    if rich["content_html"]:
+        lines.extend(["## 富媒体正文", "", rich["content_html"], ""])
+    lines.extend(["## 纯文本", "", plain_text or "未提取到纯文本正文。", ""])
+    if rich["media"]:
+        lines.extend(["## 媒体清单", ""])
+        for index, media in enumerate(rich["media"], 1):
+            if media.get("type") == "image":
+                lines.append(f"{index}. ![图片 {index}]({media.get('url') or ''})")
+            else:
+                lines.append(f"{index}. [{media.get('name') or f'音频 {index}'}]({media.get('url') or ''})")
+        lines.append("")
+    return "\n".join(lines)
 
 
 def html_unescape(text: str) -> str:
@@ -490,23 +679,49 @@ def normalize_wechat_metric_article(metric: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-async def resolve_wechat_article_source(fakeid: str, article: dict[str, Any]) -> dict[str, Any] | None:
+async def resolve_wechat_article_source(fakeid: str, article: dict[str, Any]) -> tuple[dict[str, Any] | None, int, int]:
     msgid = wechat_metric_msgid(article)
     if not msgid:
-        return None
-    payload = await collector_runtime.wechat_api_call(
-        "GET",
-        "/api/public/articles",
-        params={"fakeid": fakeid, "begin": 0, "count": 100},
-    )
-    incoming = [
-        normalize_wechat_article(item)
-        for item in extract_wechat_list(payload, ("list", "articles", "items", "app_msg_list"))
-    ]
-    return next(
-        (item for item in incoming if wechat_metric_msgid(item) == msgid and str(item.get("url") or "").strip()),
-        None,
-    )
+        return None, 0, 0
+    begin = 0
+    scanned_count = 0
+    total_count = 0
+    seen_page_keys: set[tuple[str, ...]] = set()
+    for _page in range(1000):
+        payload = await collector_runtime.wechat_api_call(
+            "GET",
+            "/api/public/articles",
+            params={"fakeid": fakeid, "begin": begin, "count": 100},
+        )
+        incoming = [
+            normalize_wechat_article(item)
+            for item in extract_wechat_list(payload, ("list", "articles", "items", "app_msg_list"))
+        ]
+        page_key = tuple(str(item.get("article_id") or item.get("url") or "") for item in incoming)
+        if not incoming or page_key in seen_page_keys:
+            break
+        seen_page_keys.add(page_key)
+        scanned_count += len(incoming)
+        try:
+            total_count = max(total_count, int(payload.get("total") or 0), scanned_count)
+        except (TypeError, ValueError):
+            total_count = max(total_count, scanned_count)
+        resolved = next(
+            (item for item in incoming if wechat_metric_msgid(item) == msgid and str(item.get("url") or "").strip()),
+            None,
+        )
+        if resolved:
+            return resolved, scanned_count, max(total_count, scanned_count)
+        try:
+            next_begin = int(payload.get("next_begin") or 0)
+        except (TypeError, ValueError):
+            next_begin = 0
+        if next_begin <= begin:
+            next_begin = begin + len(incoming)
+        if total_count and next_begin >= total_count:
+            break
+        begin = next_begin
+    return None, scanned_count, total_count
 
 
 async def fetch_wechat_article_detail_metrics(
@@ -528,8 +743,7 @@ async def fetch_wechat_article_detail_metrics(
         "token": token,
         "lang": "zh_CN",
     }
-    response = await client.get("https://mp.weixin.qq.com/misc/appmsganalysis", params=params, headers=headers)
-    response.raise_for_status()
+    response = await wechat_backend_request(client, "GET", "https://mp.weixin.qq.com/misc/appmsganalysis", params=params, headers=headers)
     html = response.text
     if "mass_detail_new" not in html or "articleData:" not in html:
         return {}
@@ -590,7 +804,9 @@ async def fetch_wechat_backend_metrics(
     }
     metrics: dict[str, dict[str, Any]] = {}
 
-    async with httpx.AsyncClient(timeout=30.0, follow_redirects=True) as client:
+    timeout = read_wechat_config()["timeout"]
+    runtime_key = credential_key(str(creds.get("fakeid") or ""), str(creds.get("token") or ""))
+    async with httpx.AsyncClient(timeout=timeout, follow_redirects=True) as client:
         for publish_list_type in (0, 1):
             offset = 0
             while offset < 1000:
@@ -606,12 +822,15 @@ async def fetch_wechat_backend_metrics(
                     "f": "json",
                     "ajax": 1,
                 }
-                response = await client.get("https://mp.weixin.qq.com/misc/appmsganalysis", params=params, headers=headers)
-                response.raise_for_status()
+                response = await wechat_backend_request(client, "GET", "https://mp.weixin.qq.com/misc/appmsganalysis", params=params, headers=headers)
                 payload = response.json()
                 base_resp = payload.get("base_resp") or {}
                 if int(base_resp.get("ret") or 0) != 0:
-                    raise ValueError(f"公众号后台统计接口错误：{base_resp.get('err_msg') or base_resp.get('ret')}")
+                    message = str(base_resp.get("err_msg") or "")
+                    if "verify" in message.lower() or "验证" in message:
+                        wechat_runtime_state.record_error(runtime_key, "WECHAT_VERIFICATION_REQUIRED")
+                        raise WechatVerificationRequired("WeChat requires verification before metrics can continue.", capability=Capability.REFRESH_METRICS)
+                    raise WechatPlatformError("WeChat metrics endpoint returned a platform error.", capability=Capability.REFRESH_METRICS)
                 tables = ((payload.get("body") or {}).get("tables") or [])
                 if not tables:
                     break
@@ -663,8 +882,7 @@ async def fetch_wechat_backend_metrics(
                     "f": "json",
                     "ajax": 1,
                 }
-                response = await client.post("https://mp.weixin.qq.com/misc/datacubequery", data=data, headers=headers)
-                response.raise_for_status()
+                response = await wechat_backend_request(client, "POST", "https://mp.weixin.qq.com/misc/datacubequery", data=data, headers=headers)
                 payload = response.json()
                 base_resp = payload.get("base_resp") or {}
                 if int(base_resp.get("ret") or 0) != 0:
@@ -701,6 +919,7 @@ async def fetch_wechat_backend_metrics(
                     "fetched_at": now_iso(),
                 }
 
+    wechat_runtime_state.record_success(runtime_key)
     return metrics
 
 
@@ -752,7 +971,7 @@ async def fetch_wechat_article_content(fakeid: str, article_id: str) -> dict[str
     account_dir, article, articles = get_wechat_article_record(fakeid, article_id)
     url = str(article.get("url") or "").strip()
     if not url:
-        resolved = await resolve_wechat_article_source(fakeid, article)
+        resolved, scanned_count, total_count = await resolve_wechat_article_source(fakeid, article)
         if resolved:
             preserved_article_id = article.get("article_id")
             preserved_metrics = article.get("metrics")
@@ -764,9 +983,24 @@ async def fetch_wechat_article_content(fakeid: str, article_id: str) -> dict[str
                 "raw": {**preserved_raw, **(resolved.get("raw") or {})},
             })
             url = str(article.get("url") or "").strip()
+            account_meta = read_json(account_dir / "account_metadata.json", {"fakeid": fakeid})
+            account_meta["updated_at"] = now_iso()
+            write_wechat_account_files(
+                account_dir,
+                account_meta,
+                articles,
+                read_json(account_dir / "run_state.json", {}),
+            )
         if not url:
-            raise ValueError("这篇后台表现记录尚未关联原文链接，最近 100 篇发布记录中也没有找到对应文章。")
-    payload = await collector_runtime.wechat_api_call("POST", "/api/article", json_body={"url": url})
+            raise ValueError(
+                f"这篇后台表现记录尚未关联原文链接；已检查最近 {scanned_count} 篇发布记录"
+                f"（公众号共 {total_count} 篇），仍未找到对应文章。"
+            )
+    payload = await collector_runtime.wechat_api_call(
+        "POST",
+        "/api/article",
+        json_body={"url": url, "account_id": fakeid},
+    )
     data = unwrap_wechat_data(payload)
     detail = data if isinstance(data, dict) else {"raw": data}
     title = str(detail.get("title") or article.get("title") or "未命名文章")
@@ -777,26 +1011,19 @@ async def fetch_wechat_article_content(fakeid: str, article_id: str) -> dict[str
         json.dumps({"source": article, "detail": detail, "raw": payload}, ensure_ascii=False, indent=2, default=json_default),
         encoding="utf-8",
     )
-    markdown = "\n".join([
-        f"# {title}",
-        "",
-        "## 来源",
-        "",
+    markdown = render_wechat_article_markdown(
+        title=title,
+        source_lines=[
         f"- 平台：微信公众号",
         f"- 公众号：{read_json(account_dir / 'account_metadata.json', {}).get('nickname') or fakeid}",
         f"- fakeid：{fakeid}",
         f"- URL：{url}",
         f"- 发布时间：{detail.get('publish_time') or article.get('publish_time') or '-'}",
-        "",
-        "## 摘要",
-        "",
-        str(article.get("digest") or "-"),
-        "",
-        "## 正文",
-        "",
-        plain_text or "未提取到纯文本正文。",
-        "",
-    ])
+        ],
+        digest=str(article.get("digest") or "-"),
+        plain_text=plain_text,
+        detail=detail,
+    )
     (article_dir / "article.md").write_text(markdown, encoding="utf-8")
 
     for item in articles:
@@ -809,6 +1036,7 @@ async def fetch_wechat_article_content(fakeid: str, article_id: str) -> dict[str
                 "content_path": str((article_dir / "article.json").relative_to(account_dir)),
                 "plain_content_path": str((article_dir / "article.md").relative_to(account_dir)),
                 "content_fetched_at": now_iso(),
+                **wechat_rich_fields(detail),
             })
             article = item
             break
@@ -893,31 +1121,25 @@ async def import_wechat_article_url(body: dict[str, Any]) -> dict[str, Any]:
         "imported_at": (existing or {}).get("imported_at") or imported_at,
         "source": "url_import",
         "raw": (existing or {}).get("raw") or {"url": url},
+        **wechat_rich_fields(detail),
     }
     (article_dir / "article.json").write_text(
         json.dumps({"source": article, "detail": detail, "raw": payload}, ensure_ascii=False, indent=2, default=json_default),
         encoding="utf-8",
     )
-    markdown = "\n".join([
-        f"# {title}",
-        "",
-        "## 来源",
-        "",
+    markdown = render_wechat_article_markdown(
+        title=title,
+        source_lines=[
         "- 平台：微信公众号",
         "- 类型：本地参考",
         f"- URL：{url}",
         f"- 作者：{author or '-'}",
         f"- 发布时间：{publish_time or '-'}",
-        "",
-        "## 摘要",
-        "",
-        digest or "-",
-        "",
-        "## 正文",
-        "",
-        plain_text or "未提取到纯文本正文。",
-        "",
-    ])
+        ],
+        digest=digest,
+        plain_text=plain_text,
+        detail=detail,
+    )
     (article_dir / "article.md").write_text(markdown, encoding="utf-8")
 
     articles = merge_wechat_articles([item for item in existing_articles if str(item.get("article_id")) != article_id], [article])

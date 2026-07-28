@@ -98,6 +98,19 @@ class SourceItem:
     collected_at: str = ""
     raw_snapshot_path: str = ""
     collector_version: str = ""
+    access_scope: str = "public"
+    fetch_mode: str = ""
+    availability: str = "available"
+    retryable: bool = False
+    content_type: str = "article"
+    images: list[str] = field(default_factory=list)
+    audios: list[dict[str, Any]] = field(default_factory=list)
+    media: list[dict[str, Any]] = field(default_factory=list)
+    biz: str = ""
+    mid: str = ""
+    idx: str = ""
+    sn: str = ""
+    identity: str = ""
 
 
 @dataclass(slots=True)

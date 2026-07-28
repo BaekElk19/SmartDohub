@@ -1,5 +1,15 @@
 # part 05_handler.py
 class Handler(BaseHTTPRequestHandler):
+    def send_collector_error(self, exc: CollectorError) -> None:
+        payload = exc.to_dict()
+        payload["error"] = payload.get("message") or "Collector request failed."
+        status = int(getattr(exc, "status", 502))
+        self.send_json(payload, status)
+
+    @staticmethod
+    def log_unhandled_error(exc: Exception) -> None:
+        print(redact_text(traceback.format_exc()))
+
     def relay_wechat_login_response(self, response: httpx.Response) -> None:
         body = response.content
         content_type = response.headers.get("content-type") or "application/octet-stream"
@@ -57,19 +67,22 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json(asyncio.run(collector_runtime.wechat_status()))
                 return
             if parsed.path == "/api/wechat/login/qrcode":
+                query = parse_qs(parsed.query)
                 response = asyncio.run(collector_runtime.wechat_login_request(
                     "GET",
                     "/api/login/getqrcode",
                     cookie_header=self.headers.get("Cookie", ""),
-                    params={"rnd": datetime.now().timestamp()},
+                    params={"rnd": datetime.now().timestamp(), "session_id": (query.get("session_id") or [""])[0]},
                 ))
                 self.relay_wechat_login_response(response)
                 return
             if parsed.path == "/api/wechat/login/scan":
+                query = parse_qs(parsed.query)
                 response = asyncio.run(collector_runtime.wechat_login_request(
                     "GET",
                     "/api/login/scan",
                     cookie_header=self.headers.get("Cookie", ""),
+                    params={"session_id": (query.get("session_id") or [""])[0]},
                 ))
                 self.relay_wechat_login_response(response)
                 return
@@ -80,6 +93,14 @@ class Handler(BaseHTTPRequestHandler):
                 return
             if parsed.path == "/api/wechat/accounts":
                 self.send_json({"accounts": list_wechat_accounts()})
+                return
+            if parsed.path == "/api/wechat/jobs":
+                query = parse_qs(parsed.query)
+                self.send_json(list_wechat_jobs((query.get("account_id") or [""])[0]))
+                return
+            wechat_job_match = re.fullmatch(r"/api/wechat/jobs/([^/]+)", parsed.path)
+            if wechat_job_match:
+                self.send_json(get_wechat_job(unquote(wechat_job_match.group(1))))
                 return
             wechat_article_match = re.fullmatch(r"/api/wechat/accounts/([^/]+)/articles/([^/]+)", parsed.path)
             if wechat_article_match:
@@ -146,13 +167,16 @@ class Handler(BaseHTTPRequestHandler):
                 return
             self.serve_static(parsed.path)
         except FileNotFoundError as exc:
-            self.send_json({"error": str(exc)}, 404)
+            self.send_json({"error": redact_text(exc)}, 404)
         except CheatApiError as exc:
             self.send_json({"ok": False, "error": str(exc), "code": exc.code, "detail": exc.detail}, exc.status)
+        except CollectorError as exc:
+            self.send_collector_error(exc)
         except ValueError as exc:
-            self.send_json({"error": str(exc)}, 400)
+            self.send_json({"error": redact_text(exc)}, 400)
         except Exception as exc:
-            self.send_json({"error": str(exc)}, 500)
+            self.log_unhandled_error(exc)
+            self.send_json({"error": "Internal server error."}, 500)
 
     def do_POST(self) -> None:
         try:
@@ -186,8 +210,24 @@ class Handler(BaseHTTPRequestHandler):
                 ))
                 self.relay_wechat_login_response(response)
                 return
+            if parsed.path == "/api/wechat/login/logout":
+                response = asyncio.run(collector_runtime.wechat_login_request("POST", "/api/login/logout"))
+                self.relay_wechat_login_response(response)
+                return
             if parsed.path == "/api/wechat/accounts/collect":
                 self.send_json(asyncio.run(collect_wechat_articles(body)), 201)
+                return
+            if parsed.path == "/api/wechat/jobs/history":
+                self.send_json(start_wechat_history_job(body), 202)
+                return
+            if parsed.path == "/api/wechat/jobs/content":
+                self.send_json(start_wechat_content_job(body), 202)
+                return
+            wechat_job_action_match = re.fullmatch(r"/api/wechat/jobs/([^/]+)/(cancel|resume)", parsed.path)
+            if wechat_job_action_match:
+                job_id = unquote(wechat_job_action_match.group(1))
+                action = wechat_job_action_match.group(2)
+                self.send_json(cancel_wechat_job(job_id) if action == "cancel" else resume_wechat_job(job_id), 202)
                 return
             if parsed.path == "/api/wechat/articles/import-url":
                 self.send_json(asyncio.run(import_wechat_article_url(body)), 201)
@@ -317,14 +357,16 @@ class Handler(BaseHTTPRequestHandler):
                 return
             self.send_json({"error": "Not found"}, 404)
         except FileNotFoundError as exc:
-            self.send_json({"error": str(exc)}, 404)
+            self.send_json({"error": redact_text(exc)}, 404)
         except CheatApiError as exc:
             self.send_json({"ok": False, "error": str(exc), "code": exc.code, "detail": exc.detail}, exc.status)
+        except CollectorError as exc:
+            self.send_collector_error(exc)
         except ValueError as exc:
-            self.send_json({"error": str(exc)}, 400)
+            self.send_json({"error": redact_text(exc)}, 400)
         except Exception as exc:
-            traceback.print_exc()
-            self.send_json({"error": str(exc)}, 500)
+            self.log_unhandled_error(exc)
+            self.send_json({"error": "Internal server error."}, 500)
 
     def do_DELETE(self) -> None:
         try:

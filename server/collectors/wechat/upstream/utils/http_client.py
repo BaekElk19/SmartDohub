@@ -17,8 +17,11 @@ HTTP 客户端封装
 
 import asyncio
 import logging
+import os
 from concurrent.futures import ThreadPoolExecutor
 from typing import Optional, Dict
+
+from ...security import redact_text, redact_url
 
 logger = logging.getLogger(__name__)
 
@@ -73,16 +76,16 @@ async def fetch_page(url: str, extra_headers: Optional[Dict] = None,
             break
         tried_proxies.append(proxy)
 
-        logger.info("fetch_page: url=%s proxy=configured", url[:80])
+        logger.info("fetch_page: url=%s proxy=configured", redact_url(url)[:160])
         try:
             result = await _do_fetch(url, headers, timeout, proxy)
             proxy_pool.mark_ok(proxy)
             return result
         except Exception as e:
-            logger.warning("Configured proxy failed: %s", e)
+            logger.warning("Configured proxy failed: %s", redact_text(e, [proxy]))
             proxy_pool.mark_failed(proxy)
 
-    logger.info("fetch_page: url=%s proxy=direct (fallback)", url[:80])
+    logger.info("fetch_page: url=%s proxy=direct (fallback)", redact_url(url)[:160])
     return await _do_fetch(url, headers, timeout, None)
 
 
@@ -107,7 +110,8 @@ async def _fetch_curl_cffi(url: str, headers: Dict, timeout: int,
 def _fetch_curl_cffi_sync(url: str, headers: Dict, timeout: int,
                           proxy: Optional[str]) -> str:
     """同步请求，在线程池中执行。规避 AsyncSession + SOCKS5 代理的兼容性问题。"""
-    kwargs = {"timeout": timeout, "allow_redirects": True, "verify": False}  # 跳过 SSL 验证
+    ca_bundle = os.environ.get("SMARTDOHUB_WECHAT_CA_BUNDLE")
+    kwargs = {"timeout": timeout, "allow_redirects": True, "verify": ca_bundle or True}
     if proxy:
         kwargs["proxy"] = proxy
     with CurlSession(impersonate="chrome120") as session:
@@ -122,8 +126,10 @@ async def _fetch_httpx(url: str, headers: Dict, timeout: int,
     transport_kwargs = {}
     if proxy:
         transport_kwargs["proxy"] = proxy
+    ca_bundle = os.environ.get("SMARTDOHUB_WECHAT_CA_BUNDLE")
     async with httpx.AsyncClient(timeout=float(timeout),
                                  follow_redirects=True,
+                                 verify=ca_bundle or True,
                                  **transport_kwargs) as client:
         resp = await client.get(url, headers=headers)
         resp.raise_for_status()

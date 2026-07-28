@@ -11,7 +11,6 @@ import {
   ListVideo,
   Loader2,
   Newspaper,
-  Power,
   RefreshCw,
   Rss,
   Search,
@@ -114,6 +113,15 @@ type WechatArticle = {
   candidate_saved_at?: string
   retro_path?: string
   retro_saved_at?: string
+  content_html?: string
+  content_type?: string
+  images?: string[]
+  audios?: Array<{ name?: string; url?: string; duration?: number }>
+  media?: Array<{ type?: "image" | "audio"; name?: string; url?: string; duration?: number }>
+  biz?: string
+  mid?: string
+  idx?: string
+  sn?: string
 }
 
 type WechatAccountDetail = {
@@ -126,7 +134,14 @@ type WechatArticleDetail = {
   account: WechatAccount
   article: WechatArticle
   plain_text: string
-  detail?: Record<string, unknown> | null
+  detail?: (Record<string, unknown> & {
+    content?: string
+    content_html?: string
+    content_type?: string
+    images?: string[]
+    audios?: Array<{ name?: string; url?: string; duration?: number }>
+    media?: Array<{ type?: "image" | "audio"; name?: string; url?: string; duration?: number }>
+  }) | null
 }
 
 type WechatUrlImportResult = {
@@ -158,7 +173,18 @@ async function api<T>(path: string, init?: RequestInit): Promise<T> {
   })
   const data = await response.json().catch(() => ({}))
   if (!response.ok || data.error) {
-    throw new Error(friendlyError(data.error || `HTTP ${response.status}`, "公众号请求没有完成"))
+    const messages: Record<string, string> = {
+      WECHAT_AUTH_REQUIRED: "公众号后台登录已过期，请重新扫码登录。",
+      WECHAT_VERIFICATION_REQUIRED: "微信要求完成安全验证，当前采集已暂停。完成验证后请重新登录。",
+      WECHAT_PRIVACY_RESTRICTED: "文章受作者隐私设置限制；只有当前账号自己的文章可使用鉴权模式读取。",
+      WECHAT_PERMANENT_UNAVAILABLE: "文章已删除或因违规永久不可用，不会继续自动重试。",
+      WECHAT_RATE_LIMITED: `微信请求过于频繁，请在 ${data.detail?.retry_after ?? "稍后"} 秒后重试。`,
+      WECHAT_UPSTREAM_TIMEOUT: "微信上游响应超时，可以稍后重试。",
+      WECHAT_NETWORK_UNAVAILABLE: "暂时无法连接微信，请检查网络或代理后重试。",
+      WECHAT_INVALID_ACCOUNT: "公众号标识已失效，请重新搜索并选择公众号。",
+      WECHAT_PARSE_FAILED: "页面已返回，但没有识别到可用正文。",
+    }
+    throw new Error(messages[data.code] || friendlyError(data.error || `HTTP ${response.status}`, "公众号请求没有完成"))
   }
   return data as T
 }
@@ -177,6 +203,10 @@ function formatIsoDate(value?: string) {
 }
 function formatMixedDate(value?: string | number | null) {
   if (!value) return "-"
+  const compactDate = String(value).match(/^(\d{4})(\d{2})(\d{2})$/)
+  if (compactDate) {
+    return new Date(Number(compactDate[1]), Number(compactDate[2]) - 1, Number(compactDate[3])).toLocaleDateString("zh-CN")
+  }
   if (typeof value === "number") {
     const ms = value > 10_000_000_000 ? value : value * 1000
     return new Date(ms).toLocaleDateString("zh-CN")
@@ -191,6 +221,18 @@ function formatMixedDate(value?: string | number | null) {
 function formatPercent(value?: number | null) {
   if (value === null || value === undefined || Number.isNaN(value)) return "-"
   return `${(value * 100).toFixed(1)}%`
+}
+
+type WechatJob = {
+  job_id: string
+  kind: "history_sync" | "content_batch"
+  account_id: string
+  status: string
+  processed?: number
+  total?: number | null
+  pages?: number
+  cursor?: number
+  last_error?: { code?: string; message?: string } | null
 }
 
 function formatSeconds(value?: number | null) {
@@ -223,6 +265,7 @@ export function WechatPanel() {
   const [selectedAccount, setSelectedAccount] = useState<WechatAccountDetail | null>(null)
   const [selectedArticle, setSelectedArticle] = useState<WechatArticle | null>(null)
   const [articleDetail, setArticleDetail] = useState<WechatArticleDetail | null>(null)
+  const [articleReadMode, setArticleReadMode] = useState<"reading" | "text">("reading")
   const [collectCount, setCollectCount] = useState(20)
   const [articleKeyword, setArticleKeyword] = useState("")
   const [referenceUrl, setReferenceUrl] = useState("")
@@ -232,6 +275,7 @@ export function WechatPanel() {
   const [pollingLogin, setPollingLogin] = useState(false)
   const [busy, setBusy] = useState("")
   const [message, setMessage] = useState("")
+  const [wechatJobs, setWechatJobs] = useState<WechatJob[]>([])
 
   const articles = selectedAccount?.articles ?? []
   const engineRunning = Boolean(engine?.running)
@@ -247,21 +291,18 @@ export function WechatPanel() {
   async function loadWechatEngine() {
     const data = await api<WechatEngineStatus>("/api/wechat/engine/status")
     setEngine(data)
+    return data
   }
 
-  async function startWechatEngine() {
-    setBusy("wechat-engine")
-    setMessage("")
+  async function loadWechatDiagnostics() {
+    setBusy("wechat-diagnostics")
     try {
-      const data = await api<WechatEngineStatus>("/api/wechat/engine/start", {
-        method: "POST",
-        body: JSON.stringify({}),
-      })
-      setEngine(data)
-      setMessage(data.message)
-      if (data.running) {
-        await checkWechatStatus()
-      }
+      const [current, logs] = await Promise.all([
+        api<WechatEngineStatus>("/api/wechat/engine/status"),
+        api<{ tail?: Array<Record<string, unknown>>; count?: number }>("/api/wechat/engine/logs"),
+      ])
+      setEngine({ ...current, log_tail: JSON.stringify(logs.tail || [], null, 2) })
+      setMessage(`请求诊断已刷新：内联引擎 ${current.health_ok ? "正常" : "待处理"}，记录 ${logs.count ?? 0} 条。`)
     } catch (error) {
       setMessage(error instanceof Error ? error.message : String(error))
     } finally {
@@ -269,19 +310,15 @@ export function WechatPanel() {
     }
   }
 
-  async function stopWechatEngine() {
-    setBusy("wechat-engine-stop")
-    setMessage("")
+  async function reloginWechat() {
+    setBusy("wechat-relogin")
     try {
-      const data = await api<WechatEngineStatus>("/api/wechat/engine/stop", {
-        method: "POST",
-        body: JSON.stringify({}),
-      })
-      setEngine(data)
+      await api("/api/wechat/login/logout", { method: "POST", body: JSON.stringify({}) })
       setStatus(null)
-      setPollingLogin(false)
-      setLoginStatusText("公众号引擎已停止。")
-      setMessage(data.message)
+      setLoginSessionId("")
+      setQrNonce("")
+      await checkWechatStatus()
+      setMessage("旧登录态已清理，请重新获取二维码。")
     } catch (error) {
       setMessage(error instanceof Error ? error.message : String(error))
     } finally {
@@ -334,7 +371,7 @@ export function WechatPanel() {
   async function completeWechatLogin() {
     const data = await api<WechatBizLoginResponse>("/api/wechat/login/bizlogin", {
       method: "POST",
-      body: JSON.stringify({}),
+      body: JSON.stringify({ session_id: loginSessionId }),
     })
     if (!data.success) {
       throw new Error(data.error || data.message || "登录失败。")
@@ -480,6 +517,43 @@ export function WechatPanel() {
     }
   }
 
+  async function loadWechatJobs(fakeid = selectedAccount?.account.fakeid || "") {
+    if (!fakeid) return
+    const data = await api<{ jobs: WechatJob[] }>(`/api/wechat/jobs?account_id=${encodeURIComponent(fakeid)}`)
+    setWechatJobs(data.jobs)
+  }
+
+  async function startWechatJob(kind: "history" | "content") {
+    const fakeid = selectedAccount?.account.fakeid
+    if (!fakeid) return
+    setBusy(`wechat-job:${kind}`)
+    setMessage("")
+    try {
+      await api<WechatJob>(`/api/wechat/jobs/${kind}`, {
+        method: "POST",
+        body: JSON.stringify({ fakeid }),
+      })
+      await loadWechatJobs(fakeid)
+      setMessage(kind === "history" ? "历史同步任务已启动，可离开当前页面。" : "批量正文任务已启动，可随时取消或恢复。")
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : String(error))
+    } finally {
+      setBusy("")
+    }
+  }
+
+  async function controlWechatJob(job: WechatJob, action: "cancel" | "resume") {
+    setBusy(`wechat-job:${job.job_id}`)
+    try {
+      await api<WechatJob>(`/api/wechat/jobs/${encodeURIComponent(job.job_id)}/${action}`, { method: "POST", body: JSON.stringify({}) })
+      await loadWechatJobs(job.account_id)
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : String(error))
+    } finally {
+      setBusy("")
+    }
+  }
+
   async function fetchWechatContent(article: WechatArticle) {
     if (!engineRunning) {
       setMessage("请先启动公众号引擎。")
@@ -489,7 +563,7 @@ export function WechatPanel() {
     setBusy(`wechat-fetch:${article.article_id}`)
     setMessage("")
     try {
-      const data = await api<{ article: WechatArticle; plain_text: string }>(
+      const data = await api<{ article: WechatArticle; plain_text: string; detail?: WechatArticleDetail["detail"] }>(
         `/api/wechat/accounts/${encodeURIComponent(selectedAccount.account.fakeid)}/articles/${encodeURIComponent(article.article_id)}/fetch`,
         { method: "POST", body: JSON.stringify({}) },
       )
@@ -500,6 +574,7 @@ export function WechatPanel() {
         account: refreshed.account,
         article: data.article,
         plain_text: data.plain_text,
+        detail: data.detail,
       })
       await loadWechatAccounts()
       setMessage("全文已保存到本地。")
@@ -600,9 +675,26 @@ export function WechatPanel() {
   }
 
   useEffect(() => {
-    loadWechatEngine().catch((error) => setMessage(error instanceof Error ? error.message : String(error)))
+    loadWechatEngine()
+      .then((data) => (data.running ? checkWechatStatus() : undefined))
+      .catch((error) => setMessage(error instanceof Error ? error.message : String(error)))
     loadWechatAccounts().catch((error) => setMessage(error instanceof Error ? error.message : String(error)))
   }, [])
+
+  useEffect(() => {
+    const fakeid = selectedAccount?.account.fakeid
+    if (!fakeid) {
+      setWechatJobs([])
+      return
+    }
+    loadWechatJobs(fakeid).catch((error) => setMessage(error instanceof Error ? error.message : String(error)))
+    const timer = window.setInterval(() => {
+      if (wechatJobs.some((job) => ["queued", "running", "cancelling"].includes(job.status))) {
+        loadWechatJobs(fakeid).catch(() => undefined)
+      }
+    }, 1500)
+    return () => window.clearInterval(timer)
+  }, [selectedAccount?.account.fakeid, wechatJobs.some((job) => ["queued", "running", "cancelling"].includes(job.status))])
 
   useEffect(() => {
     if (!pollingLogin || !loginSessionId) return
@@ -611,7 +703,7 @@ export function WechatPanel() {
 
     const poll = async () => {
       try {
-        const data = await api<WechatScanResponse>("/api/wechat/login/scan")
+        const data = await api<WechatScanResponse>(`/api/wechat/login/scan?session_id=${encodeURIComponent(loginSessionId)}`)
         if (cancelled) return
         if (data.base_resp && data.base_resp.ret && data.base_resp.ret !== 0) {
           setLoginStatusText(data.base_resp.err_msg || "扫码状态检查失败。")
@@ -700,21 +792,55 @@ export function WechatPanel() {
               <CardTitle>采集公众号内容</CardTitle>
               <CardDescription>直接保存文章链接，或登录后按公众号名称批量采集。</CardDescription>
             </div>
-            <Badge variant={status?.ok ? "secondary" : "outline"}>{status?.ok ? "采集已就绪" : engineRunning ? "需要登录" : "未启动"}</Badge>
+            <Badge variant={status?.ok ? "secondary" : "outline"}>{status?.ok ? "采集已就绪" : engineRunning ? "需要登录" : "内联异常"}</Badge>
           </CardHeader>
           <CardContent className="space-y-5">
-            {!engineRunning ? (
-              <div className="flex flex-col gap-3 rounded-md border border-amber-200 bg-amber-50 p-4 text-amber-950 sm:flex-row sm:items-center sm:justify-between">
-                <div>
-                  <div className="text-sm font-medium">先启动公众号采集服务</div>
-                  <div className="mt-1 text-xs text-amber-800">首次启动会自动准备本地依赖，可能需要一点时间。</div>
+            <section
+              aria-label="内联采集器状态"
+              className={`rounded-md border p-4 ${!engineRunning ? "border-amber-200 bg-amber-50 text-amber-950" : "bg-muted/25"}`}
+            >
+              <div className="grid gap-3">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2 text-sm font-medium">
+                      <span
+                        className={`h-2 w-2 shrink-0 rounded-full ${status?.ok ? "bg-emerald-500" : engineRunning ? "bg-amber-500" : "bg-muted-foreground/50"}`}
+                        aria-hidden="true"
+                      />
+                      {status?.ok ? "内联采集器与登录状态正常" : engineRunning ? "内联采集器可用，等待登录" : "内联采集器需要处理"}
+                    </div>
+                    <div className={`mt-1 text-xs ${!engineRunning ? "text-amber-800" : "text-muted-foreground"}`}>
+                      {!engineRunning ? "采集器随 SmartDohub 主进程运行，请查看依赖与请求诊断。" : status?.message || engine?.message || "可检查当前登录状态。"}
+                    </div>
+                  </div>
+                  <Button variant="outline" size="icon" onClick={loadWechatEngine} aria-label="刷新内联采集器状态">
+                    <RefreshCw className="h-4 w-4" />
+                  </Button>
                 </div>
-                <Button onClick={startWechatEngine} disabled={busy === "wechat-engine"} className="shrink-0 gap-2">
-                  {busy === "wechat-engine" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Power className="h-4 w-4" />}
-                  启动采集服务
-                </Button>
+                <div className="grid grid-cols-2 gap-1 sm:grid-cols-3">
+                  <Button variant="outline" size="sm" onClick={checkWechatStatus} disabled={busy === "wechat-status"} className="gap-1.5 px-2">
+                    {busy === "wechat-status" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Rss className="h-4 w-4" />}
+                    检查登录
+                  </Button>
+                  <Button variant="outline" size="sm" onClick={reloginWechat} disabled={busy === "wechat-relogin"} className="gap-1.5 px-2">
+                    {busy === "wechat-relogin" ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
+                    重新登录
+                  </Button>
+                  <Button variant="outline" size="sm" onClick={loadWechatDiagnostics} disabled={busy === "wechat-diagnostics"} className="col-span-2 gap-1.5 px-2 sm:col-span-1">
+                    {busy === "wechat-diagnostics" ? <Loader2 className="h-4 w-4 animate-spin" /> : <ListVideo className="h-4 w-4" />}
+                    请求诊断
+                  </Button>
+                </div>
               </div>
-            ) : null}
+              {status ? (
+                <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 border-t pt-3 text-xs text-muted-foreground">
+                  {status.checks.map((item, index) => <span key={index}>{String(item.name || "检查项")}：{item.ok ? "正常" : "待处理"}</span>)}
+                </div>
+              ) : null}
+              {engine?.health_error && !engineRunning ? <div className="mt-3 text-xs text-amber-700">{engine.health_error}</div> : null}
+              {engine?.log_tail ? <pre className="mt-3 max-h-40 overflow-auto rounded bg-background/80 p-3 text-xs">{engine.log_tail}</pre> : null}
+              {engine?.log_path ? <div className="mt-2 break-all text-xs text-muted-foreground">日志：{engine.log_path}</div> : null}
+            </section>
 
             {engineRunning && !status?.ok ? (
               <div className="rounded-md border bg-background p-4">
@@ -731,7 +857,7 @@ export function WechatPanel() {
                 {loginSessionId && qrNonce ? (
                   <div className="mt-4 grid justify-items-center gap-3">
                     <img
-                      src={`/api/wechat/login/qrcode?rnd=${encodeURIComponent(qrNonce)}`}
+                      src={`/api/wechat/login/qrcode?rnd=${encodeURIComponent(qrNonce)}&session_id=${encodeURIComponent(loginSessionId)}`}
                       alt="微信扫码登录二维码"
                       className="h-[190px] w-[190px] rounded bg-white object-contain"
                       onError={() => setLoginStatusText("二维码加载失败，请重新获取。")}
@@ -785,26 +911,6 @@ export function WechatPanel() {
               </div>
             </div>
 
-            <details className="rounded-md border bg-background">
-              <summary className="cursor-pointer px-4 py-3 text-sm font-medium">服务控制与诊断</summary>
-              <div className="space-y-3 border-t p-4">
-                <div className="flex flex-wrap gap-2">
-                  <Button variant="outline" onClick={checkWechatStatus} disabled={busy === "wechat-status" || !engineRunning} className="gap-2">
-                    {busy === "wechat-status" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Rss className="h-4 w-4" />}
-                    检查登录状态
-                  </Button>
-                  <Button variant="outline" onClick={stopWechatEngine} disabled={busy === "wechat-engine-stop" || !engineRunning} className="gap-2">
-                    {busy === "wechat-engine-stop" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Power className="h-4 w-4" />}
-                    停止采集服务
-                  </Button>
-                  <Button variant="outline" size="icon" onClick={loadWechatEngine} aria-label="刷新采集服务状态"><RefreshCw className="h-4 w-4" /></Button>
-                </div>
-                {status ? <div className="grid gap-1 text-xs text-muted-foreground">{status.checks.map((item, index) => <div key={index}>{String(item.name || "检查项")}：{item.ok ? "正常" : "待处理"}</div>)}</div> : null}
-                {engine?.health_error && !engineRunning ? <div className="text-xs text-amber-700">{engine.health_error}</div> : null}
-                {engine?.log_tail ? <pre className="max-h-40 overflow-auto rounded bg-muted/40 p-3 text-xs">{engine.log_tail}</pre> : null}
-                {engine?.log_path ? <div className="break-all text-xs text-muted-foreground">日志：{engine.log_path}</div> : null}
-              </div>
-            </details>
           </CardContent>
         </Card>
         ) : null}
@@ -880,6 +986,12 @@ export function WechatPanel() {
             </div>
             {selectedAccount ? (
               <div className="flex flex-wrap justify-end gap-2">
+                <Button variant="outline" size="sm" onClick={() => startWechatJob("history")} disabled={busy === "wechat-job:history" || wechatJobs.some((job) => job.kind === "history_sync" && ["queued", "running", "cancelling"].includes(job.status))}>
+                  同步全部历史
+                </Button>
+                <Button variant="outline" size="sm" onClick={() => startWechatJob("content")} disabled={busy === "wechat-job:content" || wechatJobs.some((job) => job.kind === "content_batch" && ["queued", "running", "cancelling"].includes(job.status))}>
+                  批量获取正文
+                </Button>
                 <Button
                   variant="outline"
                   size="sm"
@@ -895,6 +1007,26 @@ export function WechatPanel() {
             ) : null}
           </CardHeader>
           <CardContent>
+            {wechatJobs.length ? (
+              <div className="mb-4 space-y-2 rounded-md border bg-muted/20 p-3">
+                {wechatJobs.slice(0, 3).map((job) => (
+                  <div key={job.job_id} className="flex flex-wrap items-center justify-between gap-3 text-sm">
+                    <div>
+                      <span className="font-medium">{job.kind === "history_sync" ? "历史同步" : "批量正文"}</span>
+                      <span className="ml-2 text-muted-foreground">{job.status} · {job.processed ?? 0}/{job.total ?? "?"}</span>
+                    </div>
+                    <div className="flex gap-2">
+                      {["queued", "running", "cancelling"].includes(job.status) ? (
+                        <Button variant="outline" size="sm" onClick={() => controlWechatJob(job, "cancel")} disabled={busy === `wechat-job:${job.job_id}`}>取消</Button>
+                      ) : null}
+                      {["paused", "failed", "cancelled", "completed_with_errors"].includes(job.status) ? (
+                        <Button variant="outline" size="sm" onClick={() => controlWechatJob(job, "resume")} disabled={busy === `wechat-job:${job.job_id}`}>恢复</Button>
+                      ) : null}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : null}
             {articles.length ? (
               <Table>
                 <TableHeader>
@@ -1094,12 +1226,28 @@ export function WechatPanel() {
                   </Button>
                 </div>
               ) : null}
-              <div className="rounded-md border bg-background p-4 text-sm leading-7">
-                {articleDetail?.plain_text ? (
-                  <div className="max-h-[520px] overflow-auto whitespace-pre-wrap">{articleDetail.plain_text}</div>
-                ) : (
-                  <div className="text-muted-foreground">{selectedArticle.digest || "点击“查看”读取本地详情，或点击“获取全文”保存正文。"}</div>
-                )}
+              <div className="overflow-hidden rounded-md border bg-background text-sm leading-7">
+                <div className="flex items-center justify-between gap-3 border-b bg-muted/20 px-3 py-2">
+                  <div className="text-xs text-muted-foreground">{selectedArticle.content_type || articleDetail?.detail?.content_type || "article"}</div>
+                  <div className="flex rounded-md border bg-background p-0.5" aria-label="正文查看模式">
+                    <Button variant={articleReadMode === "reading" ? "secondary" : "ghost"} size="sm" onClick={() => setArticleReadMode("reading")}>阅读</Button>
+                    <Button variant={articleReadMode === "text" ? "secondary" : "ghost"} size="sm" onClick={() => setArticleReadMode("text")}>纯文本</Button>
+                  </div>
+                </div>
+                <div className="p-4">
+                  {articleReadMode === "reading" && (articleDetail?.detail?.content_html || articleDetail?.detail?.content || selectedArticle.content_html) ? (
+                    <iframe
+                      title={`${selectedArticle.title} 阅读模式`}
+                      sandbox=""
+                      className="h-[520px] w-full rounded bg-white"
+                      srcDoc={`<!doctype html><html><head><meta charset="utf-8"><base target="_blank"><style>body{font:16px/1.8 system-ui,sans-serif;color:#222;margin:20px;overflow-wrap:anywhere}img{max-width:100%;height:auto}audio{max-width:100%}</style></head><body>${String(articleDetail?.detail?.content_html || articleDetail?.detail?.content || selectedArticle.content_html || "")}</body></html>`}
+                    />
+                  ) : articleDetail?.plain_text ? (
+                    <div className="max-h-[520px] overflow-auto whitespace-pre-wrap">{articleDetail.plain_text}</div>
+                  ) : (
+                    <div className="text-muted-foreground">{selectedArticle.digest || "点击“查看”读取本地详情，或点击“获取全文”保存正文。"}</div>
+                  )}
+                </div>
               </div>
               {selectedArticle.plain_content_path ? <div className="break-all text-xs text-muted-foreground">{selectedArticle.plain_content_path}</div> : null}
             </CardContent>

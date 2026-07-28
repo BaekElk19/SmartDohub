@@ -32,12 +32,23 @@ features are not part of SmartDohub's collection runtime.
 
 ## Local patches
 
+- Collector local patch version: `smartdohub-wechat-inline-2`.
 - Added stable Python package boundaries and package-relative imports.
 - Replaced the `.env`-writing singleton auth manager with framework-neutral,
   side-effect-free credential and Cookie helpers.
 - Extracted search, article-list and content-fetch algorithms from FastAPI routes
   into `core/client.py`.
-- Redacted configured proxy values from logs.
+- Added an explicit `public` / `owned_authenticated` content contract; privileged
+  requests require an exact account/fakeid match and public imports never receive
+  administrator credentials.
+- Enabled TLS verification by default with an explicit CA-bundle override and
+  centralized URL, structure, exception, log and raw-snapshot redaction.
+- Added stable response states, bounded retry/backoff/timeout policy, per-account
+  verification pauses and server-owned login-session lifecycle.
+- Added cursor-safe 100+ article resolution, resumable history/content jobs,
+  atomic per-account snapshots and rich HTML/image/audio identity preservation.
+- Fixed package-relative content-processor imports and declared the runtime HTTP
+  and HTML-parser dependencies required by isolated installs.
 
 SmartDohub credential persistence, login sessions, normalization, storage and API
 compatibility remain outside `upstream/`.

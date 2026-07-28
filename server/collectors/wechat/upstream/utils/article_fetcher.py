@@ -10,6 +10,8 @@ import logging
 import os
 from typing import Optional
 
+from ...security import redact_text, redact_url
+
 logger = logging.getLogger(__name__)
 
 
@@ -60,7 +62,7 @@ async def _fetch_via_proxy(
     try:
         from .http_client import fetch_page
         
-        logger.info("[Fetch] %s", article_url[:80])
+        logger.info("[Fetch] %s", redact_url(article_url)[:160])
         
         full_url = article_url
         if wechat_token:
@@ -107,20 +109,20 @@ async def _fetch_via_proxy(
                         article_url[:60]
                     )
                     if attempt < max_retries:
-                        await asyncio.sleep(1)
+                        await asyncio.sleep(min(2 ** attempt, 8))
                         continue
                     
             except Exception as e:
                 logger.warning("[Fetch] request error: %s (attempt %d/%d)", 
-                             str(e)[:100], attempt + 1, max_retries + 1)
+                             redact_text(e, [wechat_token or "", wechat_cookie or ""])[:160], attempt + 1, max_retries + 1)
                 if attempt < max_retries:
-                    await asyncio.sleep(1)
+                    await asyncio.sleep(min(2 ** attempt, 8))
                     continue
         
         return None
         
     except Exception as e:
-        logger.error("[Fetch] fatal error: %s", str(e)[:100])
+        logger.error("[Fetch] fatal error: %s", redact_text(e, [wechat_token or "", wechat_cookie or ""])[:160])
         return None
 
 

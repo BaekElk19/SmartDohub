@@ -1,8 +1,9 @@
 ---
 current_phase: 7
 last_completed_phase: 6
-last_version: "2.0.0-rc.1"
-last_commit: "86baf9b6293cae8b7483db04c39b9687a0a28917"
+last_version: "2.0.0-rc.2"
+last_commit: "v2.0.0-rc.2^{commit}"
+last_commit_kind: "symbolic release anchor; resolves to the tagged HEAD without a self-referential commit hash"
 branch: "refactor/collector-inline-v2"
 douyin_upstream_commit: "42784ffc83a72a516bfe952153ad7e2a3998d16c"
 douyin_snapshot_sha256: "e6673e3cbdf512c3fea6577c66f36158d13adf2833afa1554ce8aa5dccd2dec6"
@@ -31,13 +32,19 @@ tests_passed:
   - "Phase 5 L3: full inline fixture HTTP contract and current-build API smoke"
   - "Phase 5 L4: cold-start/package/license/runtime-reference/sensitive-file checks"
   - "Phase 6 L0-L4: compileall, 20 offline tests, production build, fixture/current-build HTTP smoke, tracked-file package audit and isolated cold start"
+  - "Phase 7 rc.2 L0: compileall and production TypeScript/Vite build"
+  - "Phase 7 rc.2 L1/L2: 50 deterministic offline tests"
+  - "Phase 7 rc.2 L3: current-build contract-smoke-l0.ps1 and fixture contract-smoke-collectors.ps1"
+  - "Phase 7 rc.2 L4: tracked-file package audit, full empty-venv dependency install, package bootstrap, 50 package tests, package production build and isolated package HTTP smoke"
+  - "Phase 7 rc.2 L5 partial: authenticated status, QR image, search, 64-article pagination, public/owned content boundary, rich media, metrics and invalid-fakeid real-platform checks"
 tests_skipped:
-  - "L5: real WeChat QR/bizlogin, search/article/metrics and real Douyin Cookie/collection/detail/comments/download acceptance"
+  - "L5 WeChat: fresh administrator QR scan/bizlogin, deliberately triggered verification/CAPTCHA, expired credential and upstream 429/5xx/timeout"
+  - "L5 Douyin: real Cookie/collection/detail/comments/download acceptance remains unchanged from Phase 6"
 open_risks:
   - "Phase 0 local snapshot differs from the observed upstream HEAD; integration branch records the curated overlay"
-  - "Real platforms may drift, expire credentials, require CAPTCHA or add verification; these remain Phase 7 user acceptance risks"
+  - "Real platforms may drift, expire credentials, require CAPTCHA or add verification; the remaining interactive and fault-injection rows stay user-owned"
 blocked_reason: ""
-next_action: "Phase 7 user completes L5 real-platform acceptance before 2.0.0"
+next_action: "User completes the remaining interactive WeChat and Douyin L5 rows before 2.0.0"
 ---
 
 # Collector Inline Migration Progress
@@ -144,6 +151,32 @@ Provenance freeze:
 - Delivery: `.tmp/SmartDohub-package.zip` is the credential-free local artifact; local annotated tag `v2.0.0-rc.1` marks the release candidate
 - L5 checklist: real WeChat QR/bizlogin, account search, article list/content, fixture-account-090f1fa678fc metrics; real Douyin Cookie, collection, detail/comments and download URL; expired credential/CAPTCHA/verification recovery
 - Deferred: L5 requires user-controlled real platform accounts and is the Phase 7 gate for formal `2.0.0`
+
+### Phase 7 repair candidate complete through L0-L4
+
+- Version: `2.0.0-rc.2`
+- WeChat contract: explicit `public` and `owned_authenticated` content modes,
+  exact credential/account binding, stable availability and retry states, TLS-on
+  transport, secret redaction and actual dependency health.
+- Reliability: bounded retry/backoff/timeout, per-credential verification pause,
+  server-owned login sessions, cursor-safe 100+ resolution, atomic account
+  snapshots and idempotent legacy credential migration.
+- Content: standard rich text, pure image, type 7/8/10 and `mpvoice` preserve
+  HTML, text, image/audio order and long/short-link identity through API, JSON,
+  Markdown and the sandboxed reading UI.
+- Jobs: persisted history and batch-content jobs support progress, cancellation,
+  verification pause and resume without duplicate articles.
+- Product: the UI exposes in-process health, login check, relogin and redacted
+  diagnostics; the no-op start/stop controls are gone.
+- L5 real-platform evidence: existing authentication and QR image, exact account
+  search, 4 pages/64 unique articles, public July content, owned May old content,
+  public privacy boundary, ordered image/audio fields and 62 matched metric rows.
+- L5-found fix: an unknown fakeid could be ignored by upstream and return the
+  owned list. Collection now requires owned-credential equality or a persisted
+  exact `searchbiz` identity; real repro now returns `WECHAT_INVALID_ACCOUNT`
+  before storage. See `docs/WECHAT_INLINE_L5_ACCEPTANCE.md`.
+- Release boundary: remaining interactive/fault-injection L5 rows are not claimed;
+  formal `2.0.0` is still prohibited.
 
 ## Resume condition
 

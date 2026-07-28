@@ -5,10 +5,11 @@ import hashlib
 import os
 from typing import Any
 
-from .contracts import SourceItem
+from .contracts import Capability, SourceItem
 from .douyin import DouyinCollector
 from .registry import get_collector
 from .wechat import WechatCollector
+from .wechat.upstream.core.client import WechatVerificationRequired
 
 
 def _douyin():
@@ -78,6 +79,7 @@ def wechat_engine_status(message: str | None = None) -> dict[str, Any]:
         "log_tail": "",
         "health_ok": health.ok,
         "health_error": "" if health.ok else health.message,
+        "details": health.details,
     }
 
 
@@ -90,7 +92,10 @@ def stop_wechat_engine() -> dict[str, Any]:
 
 
 def wechat_engine_logs() -> dict[str, Any]:
-    return {"log_path": "", "tail": "内联采集器不维护独立 sidecar 日志。", "mode": "inline"}
+    from .wechat.runtime_state import wechat_runtime_state
+
+    entries = wechat_runtime_state.logs()
+    return {"log_path": "", "tail": entries[-50:], "count": len(entries), "mode": "inline", "redacted": True}
 
 
 async def wechat_status() -> dict[str, Any]:
@@ -157,7 +162,9 @@ async def wechat_api_call(
         }
     if path == "/api/public/articles":
         account_id = str(params.get("fakeid") or "")
-        result = await collector.collect_account(account_id, int(params.get("count") or 20))
+        begin = max(0, int(params.get("begin") or 0))
+        keyword = str(params.get("keyword") or "")
+        result = await collector.collect_account(account_id, int(params.get("count") or 20), begin=begin, keyword=keyword)
         return {
             "account": {"fakeid": result.account.external_id, "nickname": result.account.name, "alias": result.account.alias},
             "articles": [
@@ -174,12 +181,30 @@ async def wechat_api_call(
                 }
                 for item in result.items
             ],
+            "total": int(result.metadata.get("total") or len(result.items)),
+            "begin": int(result.metadata.get("begin") or begin),
+            "count": len(result.items),
+            "keyword": str(result.metadata.get("keyword") or keyword),
+            "next_begin": int(result.metadata.get("next_begin") or (begin + len(result.items))),
             "raw_snapshot_path": result.raw_snapshot_path,
         }
     if path == "/api/article":
         source_url = str(json_body.get("url") or "")
+        account_id = str(json_body.get("account_id") or "fixture-account-8c919904d20c")
+        requested_scope = str(json_body.get("access_scope") or "")
+        if requested_scope:
+            access_scope = requested_scope
+        else:
+            scope_resolver = getattr(collector.client, "access_scope_for_account", None)
+            access_scope = scope_resolver(account_id) if callable(scope_resolver) else "public"
         external_id = hashlib.sha256(source_url.encode("utf-8")).hexdigest()[:16]
-        item = SourceItem(channel="wechat", external_id=external_id, account_id="fixture-account-8c919904d20c", source_url=source_url)
+        item = SourceItem(
+            channel="wechat",
+            external_id=external_id,
+            account_id=account_id,
+            source_url=source_url,
+            access_scope=access_scope,
+        )
         fetched = await collector.fetch_content(item)
         return {
             "data": {
@@ -190,6 +215,19 @@ async def wechat_api_call(
                 "content_html": fetched.content_html,
                 "plain_content": fetched.content_text,
                 "plain_text": fetched.content_text,
+                "access_scope": fetched.access_scope,
+                "fetch_mode": fetched.fetch_mode,
+                "availability": fetched.availability,
+                "retryable": fetched.retryable,
+                "content_type": fetched.content_type,
+                "images": fetched.images,
+                "audios": fetched.audios,
+                "media": fetched.media,
+                "biz": fetched.biz,
+                "mid": fetched.mid,
+                "idx": fetched.idx,
+                "sn": fetched.sn,
+                "identity": fetched.identity,
             },
             "raw_snapshot_path": fetched.raw_snapshot_path,
         }
@@ -209,7 +247,14 @@ async def wechat_login_request(
 
 
 def wechat_credentials() -> dict[str, Any]:
-    credentials = _wechat().client.credentials.load()
+    collector = _wechat()
+    auth = collector.auth_status()
+    if auth.requires_verification:
+        raise WechatVerificationRequired(
+            "WeChat requests are paused until account verification is completed.",
+            capability=Capability.AUTH_STATUS,
+        )
+    credentials = collector.client.credentials.load()
     if not credentials.configured or credentials.expired:
         raise ValueError("公众号后台未登录，请先扫码登录。")
     return {
