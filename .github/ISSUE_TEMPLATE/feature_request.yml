@@ -1,0 +1,37 @@
+name: Feature request / 功能建议
+description: Propose an improvement to the creator workflow / 提议创作工作流改进
+title: "[Feature] "
+labels:
+  - enhancement
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Workflow problem / 工作流问题
+      description: What creator task is difficult today, and for whom?
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: Desired outcome / 期望结果
+      description: Describe the result rather than prescribing an implementation.
+    validations:
+      required: true
+  - type: dropdown
+    id: scope
+    attributes:
+      label: Scope / 范围
+      options:
+        - Douyin collection / 抖音采集
+        - WeChat collection / 微信采集
+        - Topic pool / 统一选题池
+        - Scoring, prediction, or retro / 评分、预测或复盘
+        - Cross-workflow / 跨工作流
+        - Other / 其他
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Current workaround / 当前替代方案

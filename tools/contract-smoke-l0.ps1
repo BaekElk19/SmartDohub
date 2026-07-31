@@ -30,10 +30,13 @@ try {
 } catch {
   if ("$_" -match "MISSING_TARGET_FORM") { throw "legit form treated as missing" }
 }
-foreach ($path in @("/api/cheat/ai-revision", "/api/cheat/ai-prediction", "/api/cheat/retro")) {
+foreach ($path in @("/api/cheat/ai-revision", "/api/cheat/ai-prediction")) {
   $url = "$base$path"
   Assert-HttpStatus -Call ({
     Invoke-RestMethod -Method Post $url -Body (@{ text = "x" } | ConvertTo-Json) -ContentType "application/json"
   }.GetNewClosure())
+}
+Assert-HttpStatus -Expect @(409) -Call {
+  Invoke-RestMethod -Method Post "$base/api/cheat/retro" -Body (@{ text = "x" } | ConvertTo-Json) -ContentType "application/json"
 }
 Write-Output "L0 contract smoke OK"

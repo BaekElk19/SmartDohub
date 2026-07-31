@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=1280, initial-scale=1" />
+  <title>SmartDohub Creator OS</title>
+  <style>
+    * { box-sizing: border-box; }
+    html, body { width: 1280px; height: 640px; margin: 0; overflow: hidden; }
+    body {
+      color: #18211f;
+      background: #f5f7f5;
+      font-family: Inter, "Segoe UI", Arial, sans-serif;
+    }
+    .canvas {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      padding: 72px 76px;
+      display: grid;
+      grid-template-columns: 0.88fr 1.12fr;
+      gap: 72px;
+      border: 1px solid #dce2df;
+    }
+    .rule { position: absolute; left: 76px; right: 76px; top: 42px; height: 1px; background: #ced8d3; }
+    .brand { display: flex; flex-direction: column; justify-content: center; }
+    .eyebrow { color: #087f6f; font-size: 15px; font-weight: 700; letter-spacing: 2.4px; }
+    h1 { margin: 18px 0 0; font-size: 65px; line-height: 1; letter-spacing: 0; font-weight: 760; }
+    .tagline { margin-top: 24px; max-width: 430px; color: #53615d; font-size: 23px; line-height: 1.45; }
+    .meta { margin-top: 36px; display: flex; gap: 12px; }
+    .chip { padding: 9px 13px; border: 1px solid #cbd6d1; background: #fff; font-size: 13px; font-weight: 650; color: #40504b; }
+    .workspace {
+      align-self: center;
+      height: 444px;
+      padding: 24px;
+      background: #17201e;
+      color: #f8faf9;
+      border: 1px solid #0c1211;
+      box-shadow: 16px 18px 0 #dfe6e2;
+    }
+    .window { display: flex; align-items: center; justify-content: space-between; padding-bottom: 20px; border-bottom: 1px solid #34423e; }
+    .dots { display: flex; gap: 7px; }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: #71807b; }
+    .dot:first-child { background: #db725f; }
+    .window-label { color: #9aaba5; font: 12px Consolas, monospace; }
+    .flow { margin-top: 24px; display: grid; grid-template-columns: 1fr 32px 1fr; align-items: stretch; }
+    .stage { min-height: 130px; padding: 18px; border: 1px solid #3b4a45; background: #202b28; }
+    .stage.accent { border-top: 4px solid #18a78f; }
+    .stage.warm { border-top: 4px solid #e8a33b; }
+    .number { color: #8fa19b; font: 12px Consolas, monospace; }
+    .stage h2 { margin: 23px 0 7px; font-size: 21px; letter-spacing: 0; }
+    .stage p { margin: 0; color: #9eada8; font-size: 13px; line-height: 1.5; }
+    .arrow { display: grid; place-items: center; color: #71807b; font-size: 22px; }
+    .branch { margin-top: 18px; display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    .track { padding: 14px 15px; border: 1px solid #3b4a45; background: #202b28; }
+    .track-title { font-size: 14px; font-weight: 700; }
+    .track-copy { margin-top: 7px; color: #91a29c; font: 11px/1.45 Consolas, monospace; }
+    .footer-line { margin-top: 18px; display: flex; align-items: center; gap: 10px; color: #91a29c; font-size: 12px; }
+    .pulse { width: 8px; height: 8px; border-radius: 50%; background: #18a78f; box-shadow: 0 0 0 4px #244b43; }
+  </style>
+</head>
+<body>
+  <main class="canvas">
+    <div class="rule"></div>
+    <section class="brand">
+      <div class="eyebrow">LOCAL-FIRST CREATOR OS</div>
+      <h1>SmartDohub</h1>
+      <div class="tagline">Collect signals. Shape ideas.<br />Publish with evidence.</div>
+      <div class="meta">
+        <span class="chip">Douyin</span>
+        <span class="chip">WeChat</span>
+        <span class="chip">Your machine</span>
+      </div>
+    </section>
+    <section class="workspace">
+      <div class="window">
+        <div class="dots"><span class="dot"></span><span class="dot"></span><span class="dot"></span></div>
+        <div class="window-label">creator-workflow / evidence-chain</div>
+      </div>
+      <div class="flow">
+        <article class="stage accent">
+          <div class="number">01 / COLLECT</div>
+          <h2>Source Library</h2>
+          <p>Accounts, posts, articles and imports.</p>
+        </article>
+        <div class="arrow">→</div>
+        <article class="stage warm">
+          <div class="number">02 / SHAPE</div>
+          <h2>Topic Pool</h2>
+          <p>Compare signals and choose the output form.</p>
+        </article>
+      </div>
+      <div class="branch">
+        <article class="track">
+          <div class="track-title">Douyin speech loop</div>
+          <div class="track-copy">SCORE → PREDICT → PUBLISH → RETRO</div>
+        </article>
+        <article class="track">
+          <div class="track-title">WeChat article loop</div>
+          <div class="track-copy">SCORE → PREDICT → PUBLISH → RETRO</div>
+        </article>
+      </div>
+      <div class="footer-line"><span class="pulse"></span> Decisions remain traceable from draft to retro.</div>
+    </section>
+  </main>
+</body>
+</html>

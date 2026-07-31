@@ -1,130 +1,128 @@
-# SmartDohub — Creator OS
+<p align="center">
+  <img src="docs/assets/readme/smartdohub-hero.png" alt="SmartDohub - Local-first Creator OS" width="100%" />
+</p>
 
-Release candidate: `2.0.0-rc.4`. Both Douyin and WeChat collectors now run
-inline in the SmartDohub process; the former vendor/sidecar runtime paths are no
-longer part of the product runtime.
+<p align="center">
+  <strong>简体中文</strong> · <a href="README_EN.md">English</a>
+</p>
 
-Local **Creator OS** for multi-channel content research and dual closed loops:
+<p align="center">
+  <a href="https://github.com/BaekElk19/SmartDohub/releases"><img src="https://img.shields.io/github/v/release/BaekElk19/SmartDohub?include_prereleases&sort=semver&label=release" alt="GitHub release" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/BaekElk19/SmartDohub" alt="AGPL-3.0 license" /></a>
+  <img src="https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white" alt="Python 3.10+" />
+  <img src="https://img.shields.io/badge/React-18-149ECA?logo=react&logoColor=white" alt="React 18" />
+  <img src="https://img.shields.io/badge/platform-Windows-0078D4?logo=windows11&logoColor=white" alt="Windows" />
+  <img src="https://img.shields.io/badge/status-2.0%20RC-EA580C" alt="2.0 release candidate" />
+</p>
 
-```text
-Collect (Douyin / WeChat / import)
-        ↓
-Shared topic pool (choose target_form)
-        ↓
-Closed loops
-  - douyin_speech: score / revise / predict / retro / rubric
-  - wechat_article: score / revise / predict / retro / rubric
-        ↓
-Settings (LLM / Cookie / engines)
+# 从素材采集到发布复盘，把内容增长变成一条可验证的本地闭环
+
+SmartDohub 是一套为个人创作者和内容团队准备的 **本地优先 Creator OS**。它把抖音与微信公众号素材带进同一个选题池，再沿着对应的内容形态完成打分、修订、发布前预测、发布和复盘。
+
+它不只帮你“收集更多”，更重要的是保留每次判断的依据：评分与预测彼此分离，正式预测不会被事后数据改写，复盘也不会倒灌污染原始结论。
+
+## 为什么是 SmartDohub
+
+| 一套选题池 | 两条创作闭环 | 可追溯的判断 | 数据归你 |
+|---|---|---|---|
+| 抖音、公众号和手动导入的素材统一汇总、判断和分流。 | 口播稿与公众号文章使用各自的评分标准和工作台。 | 临时评分、正式 ScoreRun、预测版本与复盘证据边界清晰。 | 稿件、配置、凭据和运行数据保存在本机，不依赖 SmartDohub 云端。 |
+
+```mermaid
+flowchart LR
+    A[抖音 / 微信 / 导入] --> B[统一选题池]
+    B --> C{选择输出形态}
+    C --> D[抖音口播闭环]
+    C --> E[公众号文章闭环]
+    D --> F[可信评分]
+    E --> F
+    F --> G[修订与正式预测]
+    G --> H[发布与表现快照]
+    H --> I[复盘与 Rubric 演进]
 ```
 
-## Quick start
+## 产品一览
+
+### 双渠道素材采集
+
+在同一套工作流中管理抖音博主、微信公众号和文章正文。采集器直接运行在 SmartDohub 进程中，不需要额外 sidecar 服务。
+
+![抖音与微信公众号素材采集](docs/assets/readme/collection-workspace.png)
+
+### 统一选题池
+
+把不同来源的素材放在一个决策面板里，按“抖音口播”或“公众号文章”分别评估，避免平台素材与最终表达形式混在一起。
+
+![统一选题池](docs/assets/readme/topic-pool.png)
+
+### 从评分到复盘的证据链
+
+先保存可信 ScoreRun，再生成并确认正式预测；发布后的表现快照和复盘只追加新证据，不覆盖当初的判断。
+
+![评分、预测与复盘闭环](docs/assets/readme/closed-loop.png)
+
+## 核心能力
+
+- **双渠道采集**：抖音作品、微信公众号文章、正文与账号信息进入本地素材库。
+- **统一选题决策**：跨来源筛选候选素材，再选择目标内容形态。
+- **可信盲评**：只使用当前稿件快照与干净 Rubric，不读取后验表现数据。
+- **评分历史**：ScoreRun 显式保存，用户纠偏保留原始 AI 结果和审计记录。
+- **正式预测**：预测必须绑定有效 ScoreRun，经用户确认后成为不可覆盖的版本。
+- **发布与复盘**：生产、发布、表现快照和 Retro 使用追加式记录，纠错不抹除历史。
+- **Rubric 演进**：候选规则需经过全量盲评、排序门槛、独立模型审核和用户确认。
+- **公众号排版**：将 Markdown 转成适合微信公众号编辑器的固定格式富文本。
+
+## 快速开始
+
+### 环境要求
+
+- Windows 10 或 Windows 11
+- PowerShell 5.1+
+- Python 3.10+
+- Node.js 18+ 与 npm
+
+### 安装与运行
 
 ```powershell
+git clone https://github.com/BaekElk19/SmartDohub.git
 cd SmartDohub
 .\bootstrap.ps1
 .\run.ps1
 ```
 
-Open http://127.0.0.1:8765
+打开 [http://127.0.0.1:8765](http://127.0.0.1:8765)。首次进入后，在“AI 与系统设置”中配置模型；需要采集平台内容时，再按页面提示完成对应登录。
 
-- `bootstrap.ps1` creates venv, installs deps, copies **templates → data** (copy-if-missing), builds the React UI
-- `run.ps1` starts the stdlib HTTP server (`app.py` → `server.service`)
+`bootstrap.ps1` 会创建 Python 虚拟环境、安装依赖、初始化缺失的模板并构建 React 前端。后续启动只需运行 `run.ps1`。
 
-## Data layout
+## 本地优先，不等于完全离线
 
-| Path | Tracked | Role |
-|---|---|---|
-| `templates/` | yes | Default prompts/rubrics |
-| `data/` | no (except `.gitkeep`) | Runtime user state, overrides, caches, cookies |
-| `scripts/` | no (except `.gitkeep`) | User draft scripts |
-| `src/` | yes | Official React UI |
-| `static/` | yes (legacy) | Fallback static UI only |
-| `server/` | yes | Backend modules and both tracked inline collectors |
-| `third_party/` | yes | License texts and machine-readable upstream locks |
+SmartDohub 没有自建云端后端，运行数据默认位于仓库内已忽略的 `data/` 与 `scripts/` 目录。Cookie、平台凭据、LLM Key 和个人稿件不会进入发布包。
 
-## Architecture
+以下操作仍会访问外部服务：
 
-See `docs/ARCHITECTURE.md` and the restructure plan `docs/creator-os-restructure-execution-plan.md`.
+- 从抖音或微信采集公开内容及账号授权内容；
+- 调用你在设置中配置的 LLM 提供商；
+- 下载媒体或模型文件。
 
-## Phase 1 trusted scoring
+请遵守平台条款、内容版权要求及所在地法律，不要把真实凭据提交到 Git。
 
-The content loop now opens on a temporary, native blind-scoring workspace. It scores
-only the current draft snapshot and clean rubric; it does not use performance history
-or make a traffic claim. Read `docs/PHASE_1_TRUSTED_SCORING.md` for the exact input
-boundary, strict output contract, and the separation from prediction and review.
+## 项目状态
 
-## Phase 2 score history
+当前版本为 **2.0.0-rc.4**。无凭据的 L0-L4 编译、离线测试、生产构建、fixture HTTP 合约、发布包审计与隔离冷启动已经通过。
 
-Blind scores remain temporary until the user explicitly saves one. Saved score runs
-can be filtered, compared and corrected dimension by dimension without overwriting
-the AI result. Personal insights are sample-gated and never feed back into the blind
-model request. See `docs/PHASE_2_SCORE_HISTORY.md` for the storage model and boundary.
+正式 `2.0.0` 发布前仍需由真实账号所有者完成 L5 验收，包括微信登录与文章/指标链路、抖音 Cookie 与采集链路，以及过期凭据、验证码和平台风控恢复。详情见 [L5 验收说明](docs/WECHAT_INLINE_L5_ACCEPTANCE.md)。
 
-## Phase 3 formal pre-publish prediction
+## 架构与深入阅读
 
-The prediction tab now requires an explicitly saved ScoreRun and a second blind
-confirmation before AI can draft a prediction. The user reviews the complete
-bucket probability anatomy and then saves an immutable JSON `PredictionVersion`;
-bound score runs freeze their overrides, hard delete is disabled, and redo/void
-paths preserve the original audit trail. Existing Markdown predictions remain a
-  read-only compatibility layer. See `docs/PHASE_3_PRE_PUBLISH_PREDICTION.md`.
+- [Creator OS 架构](docs/ARCHITECTURE.md)
+- [可信盲评](docs/PHASE_1_TRUSTED_SCORING.md)
+- [评分历史](docs/PHASE_2_SCORE_HISTORY.md)
+- [正式发布前预测](docs/PHASE_3_PRE_PUBLISH_PREDICTION.md)
+- [发布与复盘](docs/PHASE_4_PUBLISH_RETRO.md)
+- [Rubric 演进](docs/PHASE_5_RUBRIC_EVOLUTION.md)
+- [变更记录](CHANGELOG.md)
 
-## Phase 4 publish and retro
+## 贡献与许可
 
-The closed loop now carries a formal prediction through production, publish,
-performance snapshots, and isolated retro observations. Corrections are
-append-only, platform-specific performance sources are explicit, and retro
-evidence cannot rewrite the original blind prediction. See
-`docs/PHASE_4_PUBLISH_RETRO.md`.
+欢迎提交 Bug、产品建议和小而清晰的 Pull Request。开始前请阅读 [贡献指南](CONTRIBUTING.md)。
 
-## Phase 5 rubric evolution
-
-Rubric changes are user-confirmed proposals, not automatic weight tuning. A
-candidate must pass a full blind rescore, fixed rank gates, an independent
-cross-model audit, and an atomic activation transaction. See
-`docs/PHASE_5_RUBRIC_EVOLUTION.md`.
-
-## Contract smoke (L0)
-
-With the server running:
-
-```powershell
-.\tools\contract-smoke-l0.ps1
-```
-
-## Cookie extension
-
-In Settings → Cookie sync, open the dedicated Edge window with the local sniffer extension, log into Douyin, then check cookie status.
-
-Extension path:
-
-```text
-tools/douyin-cookie-sniffer
-```
-
-## Inline collectors
-
-Douyin and WeChat collection both run inside the SmartDohub Python process through
-`server/collectors/`. Installation does not download collector source, create a
-WeChat sidecar venv, start Uvicorn, or bind a second local port. Credentials and
-raw snapshots remain under gitignored `data/collectors/`.
-
-## Release candidate acceptance
-
-The repository and package pass the credential-free L0-L4 gates: compile,
-offline tests, production build, fixture HTTP contracts, current-build API
-smoke, package audit and isolated cold start. The WeChat `rc.3` collector adds
-explicit public/owned-authenticated fetch modes, structured recovery states,
-resumable history/content jobs, atomic account snapshots, and ordered rich
-media. Before promoting this release candidate to `2.0.0`, complete every
-user-owned L5 check with real platform accounts:
-
-- WeChat QR scan and `bizlogin`, account search, article list/content fetch and
-  fixture-account-090f1fa678fc metrics refresh
-- Douyin Cookie capture, content collection, detail/comments retrieval and
-  download URL behavior
-- Expired credentials, CAPTCHA and platform verification/error recovery
-
-Do not place real credentials in Git or in a release package.
-See `docs/WECHAT_INLINE_L5_ACCEPTANCE.md` for the redacted acceptance record.
+SmartDohub 以 [GNU AGPL-3.0](LICENSE) 发布。内联采集器包含经过整理的上游代码，完整来源锁定与第三方许可证见 [NOTICE.md](NOTICE.md) 和 `third_party/`。

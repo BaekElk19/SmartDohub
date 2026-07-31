@@ -1,0 +1,60 @@
+name: Bug report / 缺陷报告
+description: Report a reproducible SmartDohub problem / 报告可复现的问题
+title: "[Bug] "
+labels:
+  - bug
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Before submitting, remove cookies, tokens, account identifiers, personal paths, and unpublished content.
+        提交前请删除 Cookie、Token、账号标识、个人路径和未公开内容。
+  - type: textarea
+    id: summary
+    attributes:
+      label: Summary / 问题概述
+      description: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Reproduction / 复现步骤
+      placeholder: |
+        1. Open...
+        2. Select...
+        3. Observe...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version or commit / 版本或提交
+      placeholder: v2.0.0-rc.4 or commit SHA
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area / 模块
+      options:
+        - Douyin collection / 抖音采集
+        - WeChat collection / 微信采集
+        - Topic pool / 统一选题池
+        - Scoring, prediction, or retro / 评分、预测或复盘
+        - Settings or startup / 设置或启动
+        - Other / 其他
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment / 运行环境
+      description: Windows, Python, Node.js, browser, and relevant hardware versions.
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Redacted logs or screenshots / 已脱敏日志或截图
+      description: Do not include credentials or personal content.
