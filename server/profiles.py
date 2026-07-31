@@ -2,12 +2,13 @@
 from __future__ import annotations
 
 import json
+import re
 from copy import deepcopy
 from pathlib import Path
 from typing import Any
 
-from server.errors import api_error
-from server.paths import DATA_ROOT, PROMPTS_DIR, RUBRICS_DIR, BENCHMARK_PATH, CHEAT_STATE_PATH
+from server.errors import DimensionMismatchError, api_error
+from server.paths import DATA_ROOT, PROMPTS_DIR, RUBRICS_DIR, RUBRIC_VERSIONS_DIR, BENCHMARK_PATH, CHEAT_STATE_PATH
 
 PROFILE_ALIASES = {
     "douyin": "douyin_speech",
@@ -25,6 +26,7 @@ CONTENT_PROFILES: dict[str, dict[str, Any]] = {
         "platform": "douyin",
         "rubric_file": "douyin_speech.md",
         "bump_min_calibration_samples": 10,
+        "retro_window_days": 3,
         "cold_start_strategy": "benchmark_guided",
         "dimensions": {
             "hook": {"id": "hook", "label": "前 3 秒锁定", "description": "前 3 秒是否能锁住观众。", "min": 0, "max": 5, "weakness_threshold": 3},
@@ -80,6 +82,7 @@ CONTENT_PROFILES: dict[str, dict[str, Any]] = {
         "platform": "wechat",
         "rubric_file": "wechat_article.md",
         "bump_min_calibration_samples": 10,
+        "retro_window_days": 3,
         "cold_start_strategy": "conservative",
         "dimensions": {
             "title_promise": {"id": "title_promise", "label": "标题承诺", "description": "标题是否给出明确阅读承诺。", "min": 0, "max": 5, "weakness_threshold": 3},
@@ -166,12 +169,25 @@ def get_profile(target_form: Any) -> dict[str, Any]:
     return CONTENT_PROFILES[canonical_target_form(target_form)]
 
 
-def profile_dimensions(target_form: Any) -> dict[str, dict[str, Any]]:
-    return get_profile(target_form)["dimensions"]
+def formal_rubric_version(target_form: Any, rubric_version: str | None = None) -> dict[str, Any] | None:
+    target = canonical_target_form(target_form)
+    version = str(rubric_version or profile_rubric_version(target)).strip()
+    path = RUBRIC_VERSIONS_DIR / target / f"{version}.json"
+    item = read_json(path, None)
+    if not isinstance(item, dict) or item.get("schema_version") != "rubric-definition.v1":
+        return None
+    return item
 
 
-def profile_dimension_labels(target_form: Any) -> dict[str, str]:
-    return {dim_id: dim["label"] for dim_id, dim in profile_dimensions(target_form).items()}
+def profile_dimensions(target_form: Any, rubric_version: str | None = None) -> dict[str, dict[str, Any]]:
+    formal = formal_rubric_version(target_form, rubric_version)
+    if formal and isinstance(formal.get("dimensions"), dict):
+        return deepcopy(formal["dimensions"])
+    return deepcopy(get_profile(target_form)["dimensions"])
+
+
+def profile_dimension_labels(target_form: Any, rubric_version: str | None = None) -> dict[str, str]:
+    return {dim_id: dim["label"] for dim_id, dim in profile_dimensions(target_form, rubric_version).items()}
 
 
 def profile_state(state: dict[str, Any], target_form: Any) -> dict[str, Any]:
@@ -191,7 +207,15 @@ def profile_rubric_version(target_form: Any, state: dict[str, Any] | None = None
 
 
 def public_profiles() -> dict[str, Any]:
-    return {"profiles": deepcopy(CONTENT_PROFILES)}
+    profiles = deepcopy(CONTENT_PROFILES)
+    for target, profile in profiles.items():
+        version = profile_rubric_version(target)
+        formal = formal_rubric_version(target, version)
+        profile["rubric_version"] = version
+        profile["dimensions"] = profile_dimensions(target, version)
+        if formal:
+            profile["bucket_labels"] = deepcopy(formal.get("buckets") or profile["bucket_labels"])
+    return {"profiles": profiles}
 
 
 def load_profile_prompt(target_form: Any, operation: str) -> dict[str, Any]:
@@ -253,6 +277,13 @@ def load_profile_prompt(target_form: Any, operation: str) -> dict[str, Any]:
 
 
 def profile_rubric_text(target_form: Any, rubric_version: str | None = None) -> str:
+    formal = formal_rubric_version(target_form, rubric_version)
+    if formal:
+        lines = [f"## {formal['rubric_version']}", "", str(formal.get("guidance") or "").strip(), "", "### Dimensions", ""]
+        for dim_id, dim in formal["dimensions"].items():
+            lines.append(f"- **{dim_id} / {dim.get('label')}** (weight {dim.get('weight', 1)}): {dim.get('description')}")
+        lines.extend(["", f"Formula: {formal.get('formula', {}).get('type', 'weighted_mean_scaled')}"])
+        return "\n".join(lines).strip()
     profile = get_profile(target_form)
     path = RUBRICS_DIR / str(profile["rubric_file"])
     text = read_text(path)
@@ -300,8 +331,8 @@ def validate_prediction_probabilities(probabilities: Any, bucket_labels: list[st
     return clean
 
 
-def coerce_profile_scores(target_form: Any, value: Any) -> dict[str, int]:
-    dims = profile_dimensions(target_form)
+def coerce_profile_scores(target_form: Any, value: Any, rubric_version: str | None = None) -> dict[str, int]:
+    dims = profile_dimensions(target_form, rubric_version)
     if not isinstance(value, dict):
         raise DimensionMismatchError("scores 必须是对象。", {"expected_keys": list(dims.keys())})
     source = dict(value)
@@ -334,14 +365,20 @@ def coerce_profile_scores(target_form: Any, value: Any) -> dict[str, int]:
     return clean
 
 
-def composite_from_profile_scores(target_form: Any, scores: dict[str, Any]) -> float:
-    dims = profile_dimensions(target_form)
-    values = [int(scores.get(dim_id, 0) or 0) for dim_id in dims]
-    return round((sum(values) / len(values)) * 2, 2)
+def composite_from_profile_scores(target_form: Any, scores: dict[str, Any], rubric_version: str | None = None) -> float:
+    dims = profile_dimensions(target_form, rubric_version)
+    formal = formal_rubric_version(target_form, rubric_version)
+    weights = {dim_id: float(dim.get("weight", 1) or 1) for dim_id, dim in dims.items()}
+    denominator = sum(weights.values())
+    if denominator <= 0:
+        raise ValueError("rubric 权重总和必须大于 0。")
+    scale = float((formal or {}).get("formula", {}).get("scale", 2) or 2)
+    weighted = sum(int(scores.get(dim_id, 0) or 0) * weights[dim_id] for dim_id in dims)
+    return round(weighted / denominator * scale, 2)
 
 
-def profile_score_string(target_form: Any, scores: dict[str, Any]) -> str:
-    return " ".join(f"{dim}={int(scores.get(dim, 0) or 0)}" for dim in profile_dimensions(target_form))
+def profile_score_string(target_form: Any, scores: dict[str, Any], rubric_version: str | None = None) -> str:
+    return " ".join(f"{dim}={int(scores.get(dim, 0) or 0)}" for dim in profile_dimensions(target_form, rubric_version))
 
 
 

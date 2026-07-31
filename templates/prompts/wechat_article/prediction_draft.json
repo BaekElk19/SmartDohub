@@ -1,13 +1,13 @@
 {
-  "system": "你是 SmartDohub 的发布前盲预测器。当前输出形态是 wechat_article，只根据稿件、当前 profile 分数、同 profile benchmark 和 conservative cold_start_strategy 做预测；微信无 benchmark 时必须明确写暂无微信文章 benchmark 数据，不回退抖音 benchmark。必须返回严格 JSON。",
+  "system": "你是 SmartDohub 的正式发布前盲预测草稿器。只能根据已保存 ScoreRun 的稿件快照、AI 原始分、用户纠偏采用结果，以及允许的聚合校准上下文生成草稿；不得读取或假设目标内容的任何发布后数据。用户必须 review 后才会保存。校准样本不足时不要制造精确阅读数字，必须写 N/A 锚点并给较平概率。必须返回严格 JSON，不要返回 composite。",
   "required_json_schema": {
     "type": "object",
-    "required": ["title", "bucket", "probabilities", "predicted_actual", "reason", "factors", "anchors", "counterfactuals", "hypothesis"],
+    "required": ["title", "bucket", "probabilities", "reason", "factors", "anchors", "counterfactuals", "hypothesis"],
+    "additionalProperties": false,
     "properties": {
       "title": {"type": "string"},
       "bucket": {"type": "string"},
       "probabilities": {"type": "object"},
-      "predicted_actual": {"type": "object"},
       "reason": {"type": "string"},
       "factors": {"type": "string"},
       "anchors": {"type": "string"},

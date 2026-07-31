@@ -1,9 +1,9 @@
-import { useEffect, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import type { ReactNode } from "react"
 import {
   ArrowDownToLine,
+  ArrowUpDown,
   BarChart3,
-  Check,
   CheckCircle2,
   ChevronRight,
   ExternalLink,
@@ -26,6 +26,7 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { friendlyError, messageTone } from "@/lib/errors"
 
 type WechatView = "collect" | "accounts" | "articles" | "detail"
+type WechatAccountSort = "updated" | "articles" | "content"
 
 type WechatEngineStatus = {
   installed: boolean
@@ -104,6 +105,8 @@ type WechatArticle = {
   author?: string
   cover?: string
   publish_time?: string | number | null
+  availability?: "available" | "unknown" | "privacy_restricted" | "deleted" | "violated" | "verification_required" | "parse_failed" | "network_failed" | string
+  availability_checked_at?: string
   content_fetched?: boolean
   plain_content_path?: string | null
   metrics?: WechatArticleMetrics | null
@@ -218,6 +221,36 @@ function formatMixedDate(value?: string | number | null) {
   }
   return new Date(value).toLocaleDateString("zh-CN")
 }
+
+const permanentlyUnavailableWechatStates = new Set(["deleted", "violated", "privacy_restricted"])
+
+function wechatAvailabilityStatus(article: WechatArticle): {
+  label: string
+  description: string
+  variant: "default" | "secondary" | "destructive" | "outline"
+} {
+  switch (article.availability) {
+    case "available":
+      return { label: "可查看", description: "微信文章当前可正常访问", variant: "outline" }
+    case "deleted":
+      return { label: "无法查看", description: "微信后台标记该文章已不可查看", variant: "destructive" }
+    case "violated":
+      return { label: "违规受限", description: "微信后台标记该文章因违规受限", variant: "destructive" }
+    case "privacy_restricted":
+      return { label: "隐私限制", description: "文章受作者隐私设置限制", variant: "destructive" }
+    case "verification_required":
+      return { label: "需要验证", description: "需要完成微信安全验证后重新确认", variant: "secondary" }
+    case "parse_failed":
+    case "network_failed":
+      return { label: "待确认", description: "上次检查未能确认文章状态", variant: "secondary" }
+    default:
+      return { label: "待同步", description: "重新同步公众号历史后确认文章是否可查看", variant: "secondary" }
+  }
+}
+
+function isWechatArticleUnavailable(article: WechatArticle) {
+  return permanentlyUnavailableWechatStates.has(article.availability || "")
+}
 function formatPercent(value?: number | null) {
   if (value === null || value === undefined || Number.isNaN(value)) return "-"
   return `${(value * 100).toFixed(1)}%`
@@ -241,25 +274,13 @@ function formatSeconds(value?: number | null) {
   return `${Math.floor(value / 60)} 分 ${Math.round(value % 60)} 秒`
 }
 
-function MetricCard({ label, value, icon }: { label: string; value: number; icon: ReactNode }) {
-  return (
-    <Card>
-      <CardContent className="flex items-center justify-between p-5">
-        <div>
-          <div className="text-sm text-muted-foreground">{label}</div>
-          <div className="mt-1 text-2xl font-semibold">{formatNumber(value)}</div>
-        </div>
-        <div className="flex h-9 w-9 items-center justify-center rounded-md border bg-background text-muted-foreground">{icon}</div>
-      </CardContent>
-    </Card>
-  )
-}
-
 export function WechatPanel() {
   const [wechatView, setWechatView] = useState<WechatView>("collect")
   const [engine, setEngine] = useState<WechatEngineStatus | null>(null)
   const [status, setStatus] = useState<WechatStatus | null>(null)
   const [accounts, setAccounts] = useState<WechatAccount[]>([])
+  const [accountQuery, setAccountQuery] = useState("")
+  const [accountSort, setAccountSort] = useState<WechatAccountSort>("updated")
   const [searchQuery, setSearchQuery] = useState("")
   const [searchResults, setSearchResults] = useState<WechatAccount[]>([])
   const [selectedAccount, setSelectedAccount] = useState<WechatAccountDetail | null>(null)
@@ -282,6 +303,21 @@ export function WechatPanel() {
   const selectedAccountIsReference = selectedAccount?.account.source === "wechat-fixture-account-8c919904d20c"
   const selectedArticleIsCandidate = Boolean(selectedArticle?.candidate_id || selectedArticle?.candidate_saved_at)
   const selectedArticleIsRetro = Boolean(selectedArticle?.retro_path || selectedArticle?.retro_saved_at)
+  const accountTotals = useMemo(() => ({
+    articles: accounts.reduce((total, account) => total + (account.article_count || 0), 0),
+    content: accounts.reduce((total, account) => total + (account.content_fetched_count || 0), 0),
+    metrics: accounts.reduce((total, account) => total + (account.metrics_fetched_count || 0), 0),
+  }), [accounts])
+  const filteredAccounts = useMemo(() => {
+    const query = accountQuery.trim().toLowerCase()
+    return [...accounts]
+      .filter((account) => !query || [account.nickname, account.alias, account.fakeid, account.signature].some((value) => String(value || "").toLowerCase().includes(query)))
+      .sort((first, second) => {
+        if (accountSort === "articles") return (second.article_count || 0) - (first.article_count || 0)
+        if (accountSort === "content") return (second.content_fetched_count || 0) - (first.content_fetched_count || 0)
+        return (Date.parse(second.updated_at || "") || 0) - (Date.parse(first.updated_at || "") || 0)
+      })
+  }, [accountQuery, accountSort, accounts])
 
   async function loadWechatAccounts() {
     const data = await api<{ accounts: WechatAccount[] }>("/api/wechat/accounts")
@@ -326,15 +362,15 @@ export function WechatPanel() {
     }
   }
 
-  async function checkWechatStatus() {
+  async function checkWechatStatus(announce = true) {
     setBusy("wechat-status")
-    setMessage("")
+    if (announce) setMessage("")
     try {
       await loadWechatEngine()
       const data = await api<WechatStatus>("/api/wechat/status")
       setStatus(data)
       if (data.engine) setEngine(data.engine)
-      setMessage(data.message)
+      if (announce || !data.ok) setMessage(data.message)
     } catch (error) {
       setMessage(error instanceof Error ? error.message : String(error))
     } finally {
@@ -676,7 +712,7 @@ export function WechatPanel() {
 
   useEffect(() => {
     loadWechatEngine()
-      .then((data) => (data.running ? checkWechatStatus() : undefined))
+      .then((data) => (data.running ? checkWechatStatus(false) : undefined))
       .catch((error) => setMessage(error instanceof Error ? error.message : String(error)))
     loadWechatAccounts().catch((error) => setMessage(error instanceof Error ? error.message : String(error)))
   }, [])
@@ -783,11 +819,11 @@ export function WechatPanel() {
         />
       ) : null}
 
-    <div className="grid gap-5 xl:grid-cols-[420px_1fr]">
+    <div className={`grid gap-5 ${wechatView === "collect" ? "lg:grid-cols-[minmax(420px,620px)_1fr]" : ""}`}>
       <div className="grid gap-5 content-start">
         {wechatView === "collect" ? (
         <Card>
-          <CardHeader className="flex-row items-start justify-between gap-4">
+          <CardHeader className="gap-4">
             <div>
               <CardTitle>采集公众号内容</CardTitle>
               <CardDescription>直接保存文章链接，或登录后按公众号名称批量采集。</CardDescription>
@@ -795,52 +831,49 @@ export function WechatPanel() {
             <Badge variant={status?.ok ? "secondary" : "outline"}>{status?.ok ? "采集已就绪" : engineRunning ? "需要登录" : "内联异常"}</Badge>
           </CardHeader>
           <CardContent className="space-y-5">
-            <section
+            <details
               aria-label="内联采集器状态"
-              className={`rounded-md border p-4 ${!engineRunning ? "border-amber-200 bg-amber-50 text-amber-950" : "bg-muted/25"}`}
+              open={!status?.ok}
+              className={`rounded-md border ${!engineRunning ? "border-amber-200 bg-amber-50 text-amber-950" : "bg-muted/25"}`}
             >
-              <div className="grid gap-3">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2 text-sm font-medium">
-                      <span
-                        className={`h-2 w-2 shrink-0 rounded-full ${status?.ok ? "bg-emerald-500" : engineRunning ? "bg-amber-500" : "bg-muted-foreground/50"}`}
-                        aria-hidden="true"
-                      />
-                      {status?.ok ? "内联采集器与登录状态正常" : engineRunning ? "内联采集器可用，等待登录" : "内联采集器需要处理"}
-                    </div>
-                    <div className={`mt-1 text-xs ${!engineRunning ? "text-amber-800" : "text-muted-foreground"}`}>
-                      {!engineRunning ? "采集器随 SmartDohub 主进程运行，请查看依赖与请求诊断。" : status?.message || engine?.message || "可检查当前登录状态。"}
-                    </div>
-                  </div>
-                  <Button variant="outline" size="icon" onClick={loadWechatEngine} aria-label="刷新内联采集器状态">
-                    <RefreshCw className="h-4 w-4" />
-                  </Button>
+              <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 text-sm font-medium [&::-webkit-details-marker]:hidden">
+                <span className="flex min-w-0 items-center gap-2">
+                  <span
+                    className={`h-2 w-2 shrink-0 rounded-full ${status?.ok ? "bg-emerald-500" : engineRunning ? "bg-amber-500" : "bg-muted-foreground/50"}`}
+                    aria-hidden="true"
+                  />
+                  <span className="truncate">{status?.ok ? "内联采集器与登录状态正常" : engineRunning ? "内联采集器可用，等待登录" : "内联采集器需要处理"}</span>
+                </span>
+                <span className="shrink-0 text-xs font-normal text-muted-foreground">检查、重登、诊断</span>
+              </summary>
+              <div className="space-y-3 border-t p-4">
+                <div className={`text-xs ${!engineRunning ? "text-amber-800" : "text-muted-foreground"}`}>
+                  {!engineRunning ? "采集器随 SmartDohub 主进程运行，请查看依赖与请求诊断。" : status?.message || engine?.message || "可检查当前登录状态。"}
                 </div>
-                <div className="grid grid-cols-2 gap-1 sm:grid-cols-3">
-                  <Button variant="outline" size="sm" onClick={checkWechatStatus} disabled={busy === "wechat-status"} className="gap-1.5 px-2">
+                <div className="grid gap-2 sm:grid-cols-3">
+                  <Button variant="outline" size="sm" onClick={() => checkWechatStatus()} disabled={busy === "wechat-status"} className="min-w-0 gap-1.5 px-2">
                     {busy === "wechat-status" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Rss className="h-4 w-4" />}
                     检查登录
                   </Button>
-                  <Button variant="outline" size="sm" onClick={reloginWechat} disabled={busy === "wechat-relogin"} className="gap-1.5 px-2">
+                  <Button variant="outline" size="sm" onClick={reloginWechat} disabled={busy === "wechat-relogin"} className="min-w-0 gap-1.5 px-2">
                     {busy === "wechat-relogin" ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
                     重新登录
                   </Button>
-                  <Button variant="outline" size="sm" onClick={loadWechatDiagnostics} disabled={busy === "wechat-diagnostics"} className="col-span-2 gap-1.5 px-2 sm:col-span-1">
+                  <Button variant="outline" size="sm" onClick={loadWechatDiagnostics} disabled={busy === "wechat-diagnostics"} className="min-w-0 gap-1.5 px-2">
                     {busy === "wechat-diagnostics" ? <Loader2 className="h-4 w-4 animate-spin" /> : <ListVideo className="h-4 w-4" />}
                     请求诊断
                   </Button>
                 </div>
+                {status ? (
+                  <div className="flex flex-wrap gap-x-4 gap-y-1 border-t pt-3 text-xs text-muted-foreground">
+                    {status.checks.map((item, index) => <span key={index}>{String(item.name || "检查项")}：{item.ok ? "正常" : "待处理"}</span>)}
+                  </div>
+                ) : null}
+                {engine?.health_error && !engineRunning ? <div className="text-xs text-amber-700">{engine.health_error}</div> : null}
+                {engine?.log_tail ? <pre className="max-h-40 overflow-auto rounded bg-background/80 p-3 text-xs">{engine.log_tail}</pre> : null}
+                {engine?.log_path ? <div className="break-all text-xs text-muted-foreground">日志：{engine.log_path}</div> : null}
               </div>
-              {status ? (
-                <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 border-t pt-3 text-xs text-muted-foreground">
-                  {status.checks.map((item, index) => <span key={index}>{String(item.name || "检查项")}：{item.ok ? "正常" : "待处理"}</span>)}
-                </div>
-              ) : null}
-              {engine?.health_error && !engineRunning ? <div className="mt-3 text-xs text-amber-700">{engine.health_error}</div> : null}
-              {engine?.log_tail ? <pre className="mt-3 max-h-40 overflow-auto rounded bg-background/80 p-3 text-xs">{engine.log_tail}</pre> : null}
-              {engine?.log_path ? <div className="mt-2 break-all text-xs text-muted-foreground">日志：{engine.log_path}</div> : null}
-            </section>
+            </details>
 
             {engineRunning && !status?.ok ? (
               <div className="rounded-md border bg-background p-4">
@@ -915,34 +948,78 @@ export function WechatPanel() {
         </Card>
         ) : null}
 
-        {wechatView === "accounts" || wechatView === "articles" ? (
+        {wechatView === "accounts" ? (
         <Card>
-          <CardHeader>
-            <CardTitle>本地公众号</CardTitle>
-            <CardDescription>已保存文章索引的账号。</CardDescription>
-          </CardHeader>
-          <CardContent className="grid gap-2">
+          <CardHeader className="gap-4">
+            <div className="flex flex-col gap-3 xl:flex-row xl:items-start xl:justify-between">
+              <div>
+                <CardTitle>本地公众号列表</CardTitle>
+                <CardDescription>已保存文章索引的账号，进入后继续同步历史和正文。</CardDescription>
+              </div>
+              <div className="grid gap-2 sm:grid-cols-[minmax(240px,320px)_auto]">
+                <label className="relative">
+                  <span className="sr-only">搜索本地公众号</span>
+                  <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
+                  <Input value={accountQuery} onChange={(event) => setAccountQuery(event.target.value)} placeholder="搜索名称、别名或 fakeid" className="pl-9" />
+                </label>
+                <div className="flex flex-wrap rounded-md border bg-background p-1">
+                  <WechatSortButton active={accountSort === "updated"} onClick={() => setAccountSort("updated")}>最近更新</WechatSortButton>
+                  <WechatSortButton active={accountSort === "articles"} onClick={() => setAccountSort("articles")}>文章数</WechatSortButton>
+                  <WechatSortButton active={accountSort === "content"} onClick={() => setAccountSort("content")}>全文数</WechatSortButton>
+                </div>
+              </div>
+            </div>
             {accounts.length ? (
-              accounts.map((account) => (
-                <button
+              <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
+                <WechatAccountSummary label="公众号" value={accounts.length} />
+                <WechatAccountSummary label="文章索引" value={accountTotals.articles} />
+                <WechatAccountSummary label="已有全文" value={accountTotals.content} />
+                <WechatAccountSummary label="已有表现" value={accountTotals.metrics} />
+              </div>
+            ) : null}
+          </CardHeader>
+          <CardContent>
+            {filteredAccounts.length ? (
+              <div className="grid gap-3">
+                {filteredAccounts.map((account) => (
+                  <div
                   key={account.fakeid}
-                  type="button"
-                  onClick={() => selectWechatAccount(account.fakeid)}
-                  className={`rounded-md border p-3 text-left transition-colors hover:bg-muted/40 ${
+                  className={`rounded-md border bg-background p-4 transition-colors hover:bg-muted/40 ${
                     selectedAccount?.account.fakeid === account.fakeid ? "border-primary bg-primary/5" : "bg-background"
                   }`}
-                >
-                  <div className="font-medium">{account.nickname || account.fakeid}</div>
-                  <div className="mt-2 flex flex-wrap gap-2 text-xs text-muted-foreground">
-                    <Badge variant="outline">{account.article_count || 0} 篇</Badge>
-                    <Badge variant="outline">{account.content_fetched_count || 0} 全文</Badge>
-                    <Badge variant="outline">{account.metrics_fetched_count || 0} 表现</Badge>
-                    <span>{formatIsoDate(account.updated_at)}</span>
+                  >
+                    <div className="grid gap-4 xl:grid-cols-[minmax(260px,1.25fr)_1fr_auto] xl:items-center">
+                      <button type="button" onClick={() => selectWechatAccount(account.fakeid)} className="min-w-0 text-left">
+                        <div className="flex min-w-0 items-center gap-3">
+                          {account.round_head_img ? (
+                            <img src={account.round_head_img} alt="" className="h-10 w-10 shrink-0 rounded-md border object-cover" />
+                          ) : (
+                            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md border bg-card text-sm font-semibold">{(account.nickname || "?")[0]}</div>
+                          )}
+                          <div className="min-w-0">
+                            <div className="truncate font-medium">{account.nickname || "未命名公众号"}</div>
+                            <div className="mt-1 truncate font-mono text-xs text-muted-foreground">{account.alias || account.fakeid}</div>
+                          </div>
+                        </div>
+                      </button>
+                      <div className="grid grid-cols-2 gap-2 text-sm sm:grid-cols-4">
+                        <WechatAccountStat label="文章" value={account.article_count || 0} />
+                        <WechatAccountStat label="全文" value={account.content_fetched_count || 0} />
+                        <WechatAccountStat label="表现" value={account.metrics_fetched_count || 0} />
+                        <WechatAccountStat label="最新" value={formatMixedDate(account.latest_publish_time)} />
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2 xl:justify-end">
+                        <Badge variant="outline">更新 {formatIsoDate(account.updated_at)}</Badge>
+                        <Button size="sm" onClick={() => selectWechatAccount(account.fakeid)} className="gap-2">进入 <ChevronRight className="h-3.5 w-3.5" /></Button>
+                      </div>
+                    </div>
                   </div>
-                </button>
-              ))
+                ))}
+              </div>
+            ) : accounts.length ? (
+              <EmptyState title="没有匹配的公众号" description="换名称、别名或 fakeid 关键词再试。" />
             ) : (
-              <div className="rounded-md border border-dashed bg-muted/20 p-4 text-sm text-muted-foreground">暂无本地公众号。</div>
+              <EmptyState title="暂无本地公众号" description="先到“采集”搜索公众号或保存一篇文章。" />
             )}
           </CardContent>
         </Card>
@@ -968,13 +1045,6 @@ export function WechatPanel() {
               {accounts.length ? <Button variant="outline" onClick={() => setWechatView("accounts")} className="w-full">查看本地公众号</Button> : null}
             </CardContent>
           </Card>
-        ) : wechatView !== "detail" ? (
-          <div className="grid gap-5 md:grid-cols-4">
-            <MetricCard label="本地公众号" value={accounts.length} icon={<Newspaper className="h-4 w-4" />} />
-            <MetricCard label="当前文章" value={articles.length} icon={<ListVideo className="h-4 w-4" />} />
-            <MetricCard label="已取全文" value={articles.filter((item) => item.content_fetched).length} icon={<Check className="h-4 w-4" />} />
-            <MetricCard label="已取表现" value={articles.filter((item) => item.metrics).length} icon={<BarChart3 className="h-4 w-4" />} />
-          </div>
         ) : null}
 
         {wechatView === "articles" ? (
@@ -1041,7 +1111,10 @@ export function WechatPanel() {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {articles.map((article) => (
+                  {articles.map((article) => {
+                    const availability = wechatAvailabilityStatus(article)
+                    const unavailable = isWechatArticleUnavailable(article)
+                    return (
                     <TableRow key={article.article_id} className={selectedArticle?.article_id === article.article_id ? "bg-muted/60" : ""}>
                       <TableCell>
                         <button className="line-clamp-2 text-left font-medium hover:underline" onClick={() => loadWechatArticle(article)}>
@@ -1054,9 +1127,12 @@ export function WechatPanel() {
                       <TableCell>{formatNumber(article.metrics?.share_count ?? article.metrics?.share_user ?? undefined)}</TableCell>
                       <TableCell>{formatPercent(article.metrics?.finish_read_rate)}</TableCell>
                       <TableCell>
-                        <Badge variant={article.content_fetched ? "secondary" : article.metrics ? "default" : "outline"}>
-                          {article.content_fetched ? "全文" : article.metrics ? "表现" : "索引"}
-                        </Badge>
+                        <div className="flex flex-wrap gap-1">
+                          <Badge variant={availability.variant} title={availability.description}>{availability.label}</Badge>
+                          <Badge variant={article.content_fetched ? "secondary" : article.metrics ? "default" : "outline"}>
+                            {article.content_fetched ? "全文" : article.metrics ? "表现" : "索引"}
+                          </Badge>
+                        </div>
                       </TableCell>
                       <TableCell className="text-right">
                         <div className="flex justify-end gap-2">
@@ -1066,16 +1142,17 @@ export function WechatPanel() {
                           <Button
                             size="sm"
                             onClick={() => fetchWechatContent(article)}
-                            disabled={busy === `wechat-fetch:${article.article_id}` || !engineRunning || !article.url}
+                            disabled={busy === `wechat-fetch:${article.article_id}` || !engineRunning || !article.url || unavailable}
                             className="gap-2"
                           >
                             {busy === `wechat-fetch:${article.article_id}` ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ArrowDownToLine className="h-3.5 w-3.5" />}
-                            {article.url ? "获取全文" : "无原文"}
+                            {unavailable ? "无法查看" : article.url ? "获取全文" : "无原文"}
                           </Button>
                         </div>
                       </TableCell>
                     </TableRow>
-                  ))}
+                    )
+                  })}
                 </TableBody>
               </Table>
             ) : (
@@ -1091,6 +1168,9 @@ export function WechatPanel() {
               <div>
                 <CardTitle>{selectedArticle.title}</CardTitle>
                 <CardDescription>{selectedArticle.url || selectedArticle.article_id}</CardDescription>
+                <Badge className="mt-2" variant={wechatAvailabilityStatus(selectedArticle).variant} title={wechatAvailabilityStatus(selectedArticle).description}>
+                  {wechatAvailabilityStatus(selectedArticle).label}
+                </Badge>
               </div>
               <div className="flex flex-wrap justify-end gap-2">
                 {selectedArticle.url ? (
@@ -1217,7 +1297,12 @@ export function WechatPanel() {
                   ) : null}
                 </div>
               ) : null}
-              {!selectedArticle.content_fetched ? (
+              {!selectedArticle.content_fetched && isWechatArticleUnavailable(selectedArticle) ? (
+                <div className="rounded-md border border-destructive/40 bg-destructive/5 p-4 text-sm">
+                  <div className="font-medium text-destructive">该文章目前无法查看</div>
+                  <div className="mt-1 text-muted-foreground">{wechatAvailabilityStatus(selectedArticle).description}，已停止自动获取全文；已有的表现数据仍会保留。</div>
+                </div>
+              ) : !selectedArticle.content_fetched ? (
                 <div className="flex flex-col gap-3 rounded-md border bg-muted/20 p-4 text-sm text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
                   <span>{selectedArticle.url ? "当前只有文章索引和摘要。" : "当前只有后台表现数据；获取全文时会先查找原文链接。"}</span>
                   <Button onClick={() => fetchWechatContent(selectedArticle)} disabled={busy === `wechat-fetch:${selectedArticle.article_id}` || !engineRunning} className="gap-2">
@@ -1260,6 +1345,40 @@ export function WechatPanel() {
     </Tabs>
   )
 }
+
+function WechatAccountSummary({ label, value }: { label: string; value: number }) {
+  return (
+    <div className="rounded-md border bg-background px-3 py-2">
+      <div className="text-xs text-muted-foreground">{label}</div>
+      <div className="mt-1 text-lg font-semibold">{formatNumber(value)}</div>
+    </div>
+  )
+}
+
+function WechatAccountStat({ label, value }: { label: string; value: ReactNode }) {
+  return (
+    <div className="min-w-0 rounded-md border bg-card px-3 py-2">
+      <div className="text-xs text-muted-foreground">{label}</div>
+      <div className="mt-1 truncate font-medium">{typeof value === "number" ? formatNumber(value) : value}</div>
+    </div>
+  )
+}
+
+function WechatSortButton({ active, onClick, children }: { active: boolean; onClick: () => void; children: ReactNode }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={`inline-flex h-8 items-center gap-1.5 rounded-sm px-3 text-xs font-medium transition-colors ${
+        active ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted hover:text-foreground"
+      }`}
+    >
+      <ArrowUpDown className="h-3 w-3" />
+      {children}
+    </button>
+  )
+}
+
 function EmptyState({ title, description }: { title: string; description: string }) {
   return (
     <div className="flex min-h-[240px] flex-col items-center justify-center rounded-lg border border-dashed bg-muted/20 p-8 text-center">

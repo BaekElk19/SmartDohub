@@ -174,7 +174,16 @@ def parse_publish_page(payload: dict[str, Any]) -> list[dict[str, Any]]:
                 continue
         if not isinstance(publish_info, dict):
             continue
+        publish_state = publish_info.get("publish_info") or {}
+        if not isinstance(publish_state, dict):
+            publish_state = {}
         for article in publish_info.get("appmsgex") or []:
+            is_deleted = article.get("is_deleted") is True or str(article.get("is_deleted") or "").lower() in {"1", "true"}
+            try:
+                ban_flag = int(article.get("ban_flag") or 0)
+            except (TypeError, ValueError):
+                ban_flag = 0
+            availability = "violated" if ban_flag else "deleted" if is_deleted else "available"
             articles.append(
                 {
                     "aid": str(article.get("aid") or ""),
@@ -185,6 +194,12 @@ def parse_publish_page(payload: dict[str, Any]) -> list[dict[str, Any]]:
                     "digest": str(article.get("digest") or ""),
                     "cover": str(article.get("cover") or ""),
                     "author": str(article.get("author") or ""),
+                    "availability": availability,
+                    "is_deleted": is_deleted,
+                    "ban_flag": ban_flag,
+                    "publish_status": publish_state.get("publish_status"),
+                    "checking": article.get("checking"),
+                    "mediaapi_publish_status": article.get("mediaapi_publish_status"),
                 }
             )
     return articles

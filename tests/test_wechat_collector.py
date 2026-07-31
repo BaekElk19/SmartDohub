@@ -234,6 +234,55 @@ class WechatCollectorTests(unittest.TestCase):
         self.assertEqual(["2247484999_1", "2247484999_2"], [item["aid"] for item in articles])
         self.assertEqual("https://mp.weixin.qq.com/s/second", articles[1]["link"])
 
+    def test_publish_page_preserves_article_viewability(self):
+        payload = {
+            "base_resp": {"ret": 0},
+            "publish_page": json.dumps(
+                {
+                    "publish_list": [
+                        {
+                            "publish_info": json.dumps(
+                                {
+                                    "publish_info": {"publish_status": 200},
+                                    "appmsgex": [
+                                        {
+                                            "aid": "2247483947_1",
+                                            "title": "Visible article",
+                                            "link": "https://mp.weixin.qq.com/s/visible",
+                                            "is_deleted": False,
+                                            "ban_flag": 0,
+                                        },
+                                        {
+                                            "aid": "2247483945_1",
+                                            "title": "Unavailable article",
+                                            "link": "https://mp.weixin.qq.com/s/unavailable",
+                                            "is_deleted": True,
+                                            "ban_flag": 0,
+                                        },
+                                        {
+                                            "aid": "2247483943_1",
+                                            "title": "Restricted article",
+                                            "link": "https://mp.weixin.qq.com/s/restricted",
+                                            "is_deleted": True,
+                                            "ban_flag": 1,
+                                        },
+                                    ],
+                                }
+                            )
+                        }
+                    ]
+                }
+            ),
+        }
+
+        articles = parse_publish_page(payload)
+
+        self.assertEqual(["available", "deleted", "violated"], [item["availability"] for item in articles])
+        self.assertFalse(articles[0]["is_deleted"])
+        self.assertTrue(articles[1]["is_deleted"])
+        self.assertEqual(1, articles[2]["ban_flag"])
+        self.assertEqual(200, articles[0]["publish_status"])
+
     def test_public_article_fetch_does_not_send_admin_credentials_or_false_positive_verification(self):
         html = """
             <html>

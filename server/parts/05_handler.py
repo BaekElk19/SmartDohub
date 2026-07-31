@@ -132,12 +132,49 @@ class Handler(BaseHTTPRequestHandler):
             if parsed.path == "/api/cheat/scripts":
                 self.send_json({"scripts": list_cheat_scripts()})
                 return
+            if parsed.path == "/api/cheat/score-runs":
+                query = parse_qs(parsed.query)
+                self.send_json(list_score_runs({key: values[0] for key, values in query.items() if values}))
+                return
+            if parsed.path == "/api/cheat/score-insights":
+                query = parse_qs(parsed.query)
+                self.send_json(score_run_insights((query.get("content_form") or [None])[0]))
+                return
+            score_run_match = re.fullmatch(r"/api/cheat/score-runs/([^/]+)", parsed.path)
+            if score_run_match:
+                self.send_json(get_score_run(unquote(score_run_match.group(1))))
+                return
             script_match = re.fullmatch(r"/api/cheat/scripts/(.+)", parsed.path)
             if script_match:
                 self.send_json(get_cheat_script_detail(unquote(script_match.group(1))))
                 return
             if parsed.path == "/api/cheat/predictions":
                 self.send_json({"predictions": list_cheat_predictions()})
+                return
+            if parsed.path == "/api/cheat/formal-predictions":
+                query = parse_qs(parsed.query)
+                self.send_json(list_formal_predictions({key: values[0] for key, values in query.items() if values}))
+                return
+            if parsed.path == "/api/cheat/lifecycle":
+                query = parse_qs(parsed.query)
+                self.send_json(lifecycle_dashboard({key: values[0] for key, values in query.items() if values}))
+                return
+            if parsed.path == "/api/cheat/rubric-evolution":
+                query = parse_qs(parsed.query)
+                self.send_json(rubric_evolution_dashboard((query.get("target_form") or [None])[0]))
+                return
+            evolution_proposal_match = re.fullmatch(r"/api/cheat/rubric-evolution/proposals/(bp_[a-f0-9]{24})", parsed.path)
+            if evolution_proposal_match:
+                proposal = _load_required(_proposal_path(evolution_proposal_match.group(1)), "proposal")
+                self.send_json({"ok": True, "proposal": _proposal_with_evidence(proposal)})
+                return
+            evolution_job_match = re.fullmatch(r"/api/cheat/rubric-evolution/rescore-jobs/(rj_[a-f0-9]{24})", parsed.path)
+            if evolution_job_match:
+                self.send_json({"ok": True, "job": _reconcile_job_runtime(_load_required(_job_path(evolution_job_match.group(1)), "rescore job"))})
+                return
+            formal_prediction_match = re.fullmatch(r"/api/cheat/formal-predictions/(pr_[a-f0-9]{24})", parsed.path)
+            if formal_prediction_match:
+                self.send_json(get_formal_prediction(formal_prediction_match.group(1)))
                 return
             if parsed.path == "/api/cheat/llm-config":
                 self.send_json(read_llm_config())
@@ -310,11 +347,79 @@ class Handler(BaseHTTPRequestHandler):
             if parsed.path == "/api/cheat/ai-score":
                 self.send_json(asyncio.run(ai_score_script(body)))
                 return
+            if parsed.path == "/api/cheat/blind-score":
+                self.send_json(asyncio.run(blind_score_snapshot(body)))
+                return
+            if parsed.path == "/api/cheat/score-runs":
+                result = save_score_run(body)
+                self.send_json(result, 201 if result.get("created") else 200)
+                return
+            score_override_match = re.fullmatch(r"/api/cheat/score-runs/([^/]+)/overrides", parsed.path)
+            if score_override_match:
+                self.send_json(append_score_override(unquote(score_override_match.group(1)), body), 201)
+                return
+            score_void_match = re.fullmatch(r"/api/cheat/score-runs/([^/]+)/void", parsed.path)
+            if score_void_match:
+                self.send_json(void_score_run(unquote(score_void_match.group(1)), body))
+                return
+            if parsed.path == "/api/cheat/blind-revision":
+                self.send_json(asyncio.run(revise_scored_snapshot(body)))
+                return
             if parsed.path == "/api/cheat/ai-revision":
                 self.send_json(asyncio.run(ai_revise_script_by_dimensions(body)))
                 return
             if parsed.path == "/api/cheat/ai-prediction":
                 self.send_json(asyncio.run(ai_prediction_draft(body)))
+                return
+            if parsed.path == "/api/cheat/production-events":
+                self.send_json(register_production_event(body), 201)
+                return
+            if parsed.path == "/api/cheat/publish-events":
+                result = register_publish_event(body)
+                self.send_json(result, 201 if result.get("created") else 200)
+                return
+            if parsed.path == "/api/cheat/performance-snapshots/manual":
+                self.send_json(create_manual_performance_snapshot(body), 201)
+                return
+            if parsed.path == "/api/cheat/performance-snapshots/wechat":
+                self.send_json(create_wechat_performance_snapshot(body), 201)
+                return
+            if parsed.path == "/api/cheat/performance-snapshots/douyin":
+                self.send_json(create_douyin_performance_snapshot(body), 201)
+                return
+            if parsed.path == "/api/cheat/ai-retro":
+                self.send_json(asyncio.run(ai_retro_draft(body)))
+                return
+            if parsed.path == "/api/cheat/formal-retros":
+                self.send_json(save_retro(body), 201)
+                return
+            if parsed.path == "/api/cheat/rubric-evolution/proposals":
+                self.send_json(create_bump_proposal(body), 201)
+                return
+            evolution_proposal_action_match = re.fullmatch(r"/api/cheat/rubric-evolution/proposals/(bp_[a-f0-9]{24})/(revise|rescore|validate|audit|activate|reject)", parsed.path)
+            if evolution_proposal_action_match:
+                proposal_id, action = evolution_proposal_action_match.groups()
+                if action == "revise":
+                    self.send_json(revise_bump_proposal(proposal_id, body), 201)
+                elif action == "rescore":
+                    self.send_json(start_rescore_job(proposal_id, body), 202)
+                elif action == "validate":
+                    self.send_json(validate_rank_gate(proposal_id, body), 201)
+                elif action == "audit":
+                    self.send_json(asyncio.run(run_cross_model_audit(proposal_id, body)), 201)
+                elif action == "activate":
+                    self.send_json(activate_rubric_version(proposal_id, body), 201)
+                else:
+                    self.send_json(reject_bump_proposal(proposal_id, body))
+                return
+            evolution_job_action_match = re.fullmatch(r"/api/cheat/rubric-evolution/rescore-jobs/(rj_[a-f0-9]{24})/(cancel|resume)", parsed.path)
+            if evolution_job_action_match:
+                job_id, action = evolution_job_action_match.groups()
+                self.send_json(cancel_rescore_job(job_id) if action == "cancel" else resume_rescore_job(job_id), 202)
+                return
+            formal_prediction_void_match = re.fullmatch(r"/api/cheat/formal-predictions/(pr_[a-f0-9]{24})/void", parsed.path)
+            if formal_prediction_void_match:
+                self.send_json(void_formal_prediction(formal_prediction_void_match.group(1), body))
                 return
             rubric_bump_match = re.fullmatch(r"/api/cheat/profiles/([^/]+)/rubric-bump", parsed.path)
             if rubric_bump_match:

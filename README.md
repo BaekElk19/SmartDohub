@@ -1,6 +1,6 @@
 # SmartDohub — Creator OS
 
-Release candidate: `2.0.0-rc.3`. Both Douyin and WeChat collectors now run
+Release candidate: `2.0.0-rc.4`. Both Douyin and WeChat collectors now run
 inline in the SmartDohub process; the former vendor/sidecar runtime paths are no
 longer part of the product runtime.
 
@@ -46,6 +46,44 @@ Open http://127.0.0.1:8765
 ## Architecture
 
 See `docs/ARCHITECTURE.md` and the restructure plan `docs/creator-os-restructure-execution-plan.md`.
+
+## Phase 1 trusted scoring
+
+The content loop now opens on a temporary, native blind-scoring workspace. It scores
+only the current draft snapshot and clean rubric; it does not use performance history
+or make a traffic claim. Read `docs/PHASE_1_TRUSTED_SCORING.md` for the exact input
+boundary, strict output contract, and the separation from prediction and review.
+
+## Phase 2 score history
+
+Blind scores remain temporary until the user explicitly saves one. Saved score runs
+can be filtered, compared and corrected dimension by dimension without overwriting
+the AI result. Personal insights are sample-gated and never feed back into the blind
+model request. See `docs/PHASE_2_SCORE_HISTORY.md` for the storage model and boundary.
+
+## Phase 3 formal pre-publish prediction
+
+The prediction tab now requires an explicitly saved ScoreRun and a second blind
+confirmation before AI can draft a prediction. The user reviews the complete
+bucket probability anatomy and then saves an immutable JSON `PredictionVersion`;
+bound score runs freeze their overrides, hard delete is disabled, and redo/void
+paths preserve the original audit trail. Existing Markdown predictions remain a
+  read-only compatibility layer. See `docs/PHASE_3_PRE_PUBLISH_PREDICTION.md`.
+
+## Phase 4 publish and retro
+
+The closed loop now carries a formal prediction through production, publish,
+performance snapshots, and isolated retro observations. Corrections are
+append-only, platform-specific performance sources are explicit, and retro
+evidence cannot rewrite the original blind prediction. See
+`docs/PHASE_4_PUBLISH_RETRO.md`.
+
+## Phase 5 rubric evolution
+
+Rubric changes are user-confirmed proposals, not automatic weight tuning. A
+candidate must pass a full blind rescore, fixed rank gates, an independent
+cross-model audit, and an atomic activation transaction. See
+`docs/PHASE_5_RUBRIC_EVOLUTION.md`.
 
 ## Contract smoke (L0)
 

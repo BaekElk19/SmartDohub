@@ -27,6 +27,10 @@ import { StatusNotice } from "@/components/ui/status-notice"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Textarea } from "@/components/ui/textarea"
 import { friendlyError, messageTone } from "@/lib/errors"
+import { BlindScoringWorkspace } from "@/features/content/BlindScoringWorkspace"
+import { FormalPredictionWorkspace } from "@/features/content/FormalPredictionWorkspace"
+import { PublishRetroWorkspace } from "@/features/content/PublishRetroWorkspace"
+import { RubricEvolutionWorkspace } from "@/features/content/RubricEvolutionWorkspace"
 
 type CheatScript = {
   path: string
@@ -82,6 +86,9 @@ type Prediction = {
   rubric_version?: string | null
   has_retro: boolean
   reconstructed?: boolean
+  formal?: boolean
+  prediction_id?: string
+  version_number?: number
   updated_at: string
 }
 
@@ -115,6 +122,7 @@ type AiScoreResult = {
   summary?: string
   revision_notes?: string[]
   llm?: { model?: string; base_url?: string }
+  persistence?: { saved: boolean; kind: string }
 }
 
 type AiPredictionResult = {
@@ -523,7 +531,7 @@ export function ContentLab({ targetForm = "douyin_speech", surface = "full" }: {
   const [topicTargetForm, setTopicTargetForm] = useState<TargetForm>(() => readTopicTargetFormFromHash() || targetForm)
   const [dashboard, setDashboard] = useState<Dashboard | null>(null)
   const [profiles, setProfiles] = useState<Record<string, ContentProfile>>({})
-  const [tab, setTab] = useState<ContentLabTab>(() => readContentLabTabFromHash(surface, targetForm) || (surface === "topics" ? "candidates" : "today"))
+  const [tab, setTab] = useState<ContentLabTab>(() => readContentLabTabFromHash(surface, targetForm) || (surface === "topics" ? "candidates" : "rubric"))
   const [busy, setBusy] = useState("")
   const [message, setMessage] = useState("")
   const activeTargetForm: TargetForm = surface === "topics" ? topicTargetForm : targetForm
@@ -556,12 +564,6 @@ export function ContentLab({ targetForm = "douyin_speech", surface = "full" }: {
   const [blindConfirmed, setBlindConfirmed] = useState(false)
   const [probabilities, setProbabilities] = useState<Array<{ label: string; value: number }>>([])
   const [retroPrediction, setRetroPrediction] = useState("")
-  const [retroActual, setRetroActual] = useState<Record<string, string>>({})
-  const [publishUrl, setPublishUrl] = useState("")
-  const [topComments, setTopComments] = useState("")
-  const [verified, setVerified] = useState("")
-  const [disproved, setDisproved] = useState("")
-  const [newObservations, setNewObservations] = useState("")
   const [llmProfiles, setLlmProfiles] = useState<LlmProfile[]>([])
   const [defaultLlmProfileId, setDefaultLlmProfileId] = useState("default")
   const [pendingAiRun, setPendingAiRun] = useState<PendingAiRun | null>(null)
@@ -572,11 +574,6 @@ export function ContentLab({ targetForm = "douyin_speech", surface = "full" }: {
 
   const defaultProfile = useMemo(() => fallbackProfile(activeTargetForm), [activeTargetForm])
   const activeProfile = profiles[activeTargetForm] || dashboard?.profiles?.[activeTargetForm] || defaultProfile
-  const activeRubricText = useMemo(() => {
-    if (dashboard?.rubrics?.[targetForm]) return dashboard.rubrics[targetForm]
-    if (targetForm === "douyin_speech") return dashboard?.rubric_text || ""
-    return ""
-  }, [dashboard, targetForm])
   const dimensions = useMemo(() => Object.keys(activeProfile.dimensions), [activeProfile])
   const activeDimensionLabels = useMemo(
     () => Object.fromEntries(Object.entries(activeProfile.dimensions).map(([key, value]) => [key, value.label])) as Record<string, string>,
@@ -611,20 +608,21 @@ export function ContentLab({ targetForm = "douyin_speech", surface = "full" }: {
   )
   const profileScripts = useMemo(() => (dashboard?.scripts ?? []).filter((item) => (item.target_form || "douyin_speech") === targetForm), [dashboard, targetForm])
   const selectedScriptRecord = useMemo(() => profileScripts.find((item) => item.path === selectedScript) || null, [profileScripts, selectedScript])
-  const pendingRetros = useMemo(() => (dashboard?.predictions ?? []).filter((item) => (item.target_form || "douyin_speech") === targetForm && !item.has_retro && !item.reconstructed), [dashboard, targetForm])
+  const pendingRetros = useMemo(() => (dashboard?.predictions ?? []).filter((item) => (item.target_form || "douyin_speech") === targetForm && !item.formal && !item.has_retro && !item.reconstructed), [dashboard, targetForm])
   const predictionRecords = useMemo(() => (dashboard?.predictions ?? []).filter((item) => (item.target_form || "douyin_speech") === targetForm), [dashboard, targetForm])
   const publishedPredictionRecords = useMemo(() => predictionRecords.filter((item) => !item.reconstructed), [predictionRecords])
-  const retroRecords = useMemo(() => predictionRecords.filter((item) => item.reconstructed || item.has_retro), [predictionRecords])
+  const retroRecords = useMemo(() => predictionRecords.filter((item) => !item.formal && (item.reconstructed || item.has_retro)), [predictionRecords])
   const historicalRetroRecords = useMemo(() => predictionRecords.filter((item) => item.reconstructed), [predictionRecords])
   const realPredictionCount = publishedPredictionRecords.length
   const historicalPredictionCount = historicalRetroRecords.length
   const revisionParagraphBlocks = useMemo(() => splitParagraphBlocks(revisionContent), [revisionContent])
-  const selectedRetro = useMemo(
-    () => (dashboard?.predictions ?? []).find((item) => item.path === retroPrediction) ?? null,
-    [dashboard, retroPrediction],
-  )
+  const selectedRetro = useMemo(() => retroRecords.find((item) => item.path === retroPrediction) ?? null, [retroPrediction, retroRecords])
 
   function openPredictionRecord(prediction: Prediction) {
+    if (prediction.formal) {
+      setTab("prediction")
+      return
+    }
     setRetroPrediction(prediction.path)
     setTab("retro")
   }
@@ -653,27 +651,6 @@ export function ContentLab({ targetForm = "douyin_speech", surface = "full" }: {
     setFactors(reasonLines.join("\n"))
     if (cache.summary) {
       setReason(cache.summary)
-    }
-  }
-
-  async function deletePredictionRecord(prediction: Prediction) {
-    const label = prediction.reconstructed ? "历史复盘样本" : prediction.has_retro ? "复盘记录" : "发布前预测"
-    if (!window.confirm(`确认删除${label}“${prediction.title || prediction.name}”吗？`)) {
-      return
-    }
-    setBusy(`prediction-delete:${prediction.path}`)
-    setMessage("")
-    try {
-      await cheatApi(`/api/cheat/predictions/${encodeURIComponent(prediction.path)}`, { method: "DELETE" })
-      if (retroPrediction === prediction.path) {
-        setRetroPrediction("")
-      }
-      await loadDashboard()
-      setMessage(`已删除记录：${prediction.title || prediction.name}`)
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : String(error))
-    } finally {
-      setBusy("")
     }
   }
 
@@ -735,12 +712,9 @@ export function ContentLab({ targetForm = "douyin_speech", surface = "full" }: {
         setSelectedRevisionParagraph(0)
       }
       setRetroPrediction(
-        (current) =>
-          current ||
-          dataPredictions.find((item) => !item.reconstructed && !item.has_retro)?.path ||
-          dataPredictions.find((item) => !item.reconstructed)?.path ||
-          dataPredictions[0]?.path ||
-          "",
+        (current) => dataPredictions.some((item) => item.path === current && !item.formal && (item.reconstructed || item.has_retro))
+          ? current
+          : dataPredictions.find((item) => !item.formal && (item.reconstructed || item.has_retro))?.path || "",
       )
       await loadLlmConfig()
     } catch (error) {
@@ -773,7 +747,6 @@ export function ContentLab({ targetForm = "douyin_speech", surface = "full" }: {
     setCandidateScores(emptyProfileScores)
     setSelectedWeakDimensions(dimensions.filter((dim) => clampScore(emptyProfileScores[dim]) <= (activeProfile.dimensions[dim]?.weakness_threshold ?? 3)))
     setProbabilities(activeProfile.bucket_labels.map((label, index) => ({ label, value: index === 0 ? 100 : 0 })))
-    setRetroActual(Object.fromEntries(activeProfile.retro_fields.map((field) => [field.id, ""])))
   }, [activeProfile, dimensions, emptyProfileScores])
 
   function openAiModelPicker(title: string, description: string, run: (selection: LlmRunSelection) => void) {
@@ -1392,7 +1365,7 @@ export function ContentLab({ targetForm = "douyin_speech", surface = "full" }: {
             }
           : current,
       )
-      setMessage(`AI 已给最终稿打分，综合分 ${result.composite}。`)
+      setMessage(`预测前辅助评分完成，综合分 ${result.composite}。仅保留在当前页面，不会写入评分历史或 rubric。`)
     } catch (error) {
       setMessage(error instanceof Error ? error.message : String(error))
     } finally {
@@ -1421,37 +1394,6 @@ export function ContentLab({ targetForm = "douyin_speech", surface = "full" }: {
       setCounterfactuals(result.counterfactuals)
       setHypothesis(result.hypothesis)
       setMessage(`AI 已生成发布前预测草稿。检查分数、档位和理由后，勾选确认并保存。模型：${result.llm?.model || "unknown"}。`)
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : String(error))
-    } finally {
-      setBusy("")
-    }
-  }
-
-  async function saveRetro() {
-    if (!retroPrediction) {
-      setMessage("请先选择一条发布前预测。")
-      return
-    }
-    setBusy("retro")
-    setMessage("")
-    try {
-      await cheatApi("/api/cheat/retro", {
-        method: "POST",
-        body: JSON.stringify({
-          prediction_path: retroPrediction,
-          target_form: targetForm,
-          publish_url: publishUrl,
-          actual: retroActual,
-          top_comments: topComments,
-          verified,
-          disproved,
-          new_observations: newObservations,
-          data_source: "manual:smartdohub",
-        }),
-      })
-      await loadDashboard()
-      setMessage("复盘结果已保存。")
     } catch (error) {
       setMessage(error instanceof Error ? error.message : String(error))
     } finally {
@@ -1684,7 +1626,7 @@ export function ContentLab({ targetForm = "douyin_speech", surface = "full" }: {
             </TabsTrigger>
             <TabsTrigger value="rubric" className="gap-2 rounded-none border-b border-transparent px-1 pb-3 pt-1 shadow-none data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:shadow-none">
               <BarChart3 className="h-3.5 w-3.5" />
-              <span className="sm:hidden">标准</span><span className="hidden sm:inline">评分标准</span>
+              <span className="sm:hidden">评分</span><span className="hidden sm:inline">可信评分</span>
             </TabsTrigger>
           </TabsList>
           </div>
@@ -1802,8 +1744,6 @@ export function ContentLab({ targetForm = "douyin_speech", surface = "full" }: {
                 <PredictionRecordList
                   predictions={publishedPredictionRecords}
                   onOpen={openPredictionRecord}
-                  onDelete={deletePredictionRecord}
-                  deletingPath={busy.startsWith("prediction-delete:") ? busy.slice("prediction-delete:".length) : ""}
                   emptyText="还没有保存过发布前预测。"
                 />
               </CardContent>
@@ -1817,8 +1757,6 @@ export function ContentLab({ targetForm = "douyin_speech", surface = "full" }: {
                 <PredictionRecordList
                   predictions={historicalRetroRecords}
                   onOpen={openPredictionRecord}
-                  onDelete={deletePredictionRecord}
-                  deletingPath={busy.startsWith("prediction-delete:") ? busy.slice("prediction-delete:".length) : ""}
                   emptyText="还没有历史复盘样本。"
                 />
               </CardContent>
@@ -1828,23 +1766,32 @@ export function ContentLab({ targetForm = "douyin_speech", surface = "full" }: {
         </TabsContent>
 
         <TabsContent value="rubric">
-          <div className="grid gap-5 xl:grid-cols-[440px_1fr]">
-            <ScorePanel scores={scores} setScores={setScores} composite={composite} profile={activeProfile} />
-            <Card>
-              <CardHeader>
-                <CardTitle>当前评分标准</CardTitle>
-                <CardDescription>{activeProfile.label}当前使用的评分标准；打分动作在“最终稿”页完成。</CardDescription>
-              </CardHeader>
-              <CardContent>
-                <pre className="max-h-[680px] overflow-auto whitespace-pre-wrap rounded-md border bg-background p-4 text-xs leading-6 text-muted-foreground">
-                  {activeRubricText || "尚未读取到当前评分标准。"}
-                </pre>
-              </CardContent>
-            </Card>
+          <div className="space-y-5">
+            <BlindScoringWorkspace
+              initialTargetForm={targetForm}
+              scripts={dashboard?.scripts || []}
+              profiles={profiles}
+              rubrics={dashboard?.rubrics}
+              llmProfiles={llmProfiles}
+              defaultLlmProfileId={defaultLlmProfileId}
+              onScriptSaved={(path) => loadDashboard(path)}
+            />
+            <RubricEvolutionWorkspace
+              targetForm={targetForm}
+              llmProfiles={llmProfiles}
+              defaultLlmProfileId={defaultLlmProfileId}
+            />
           </div>
         </TabsContent>
 
         <TabsContent value="prediction">
+          <FormalPredictionWorkspace
+            targetForm={targetForm}
+            profiles={profiles}
+            llmProfiles={llmProfiles}
+            defaultLlmProfileId={defaultLlmProfileId}
+          />
+          <div className="hidden" aria-hidden="true">
           <div className="grid gap-5 xl:grid-cols-[minmax(420px,0.95fr)_minmax(520px,1.05fr)]">
             <div className="space-y-5">
               <Card>
@@ -2076,12 +2023,12 @@ export function ContentLab({ targetForm = "douyin_speech", surface = "full" }: {
                       <Button
                         variant="outline"
                         size="sm"
-                        onClick={() => openAiModelPicker("给最终稿打分", "选择这次用于评分的模型预设。", runAiScore)}
+                        onClick={() => openAiModelPicker("预测前临时评分", "选择这次用于预测准备的临时评分模型；结果不会持久化。", runAiScore)}
                         disabled={busy === "ai-score" || !selectedScript}
                         className="gap-2"
                       >
                         {busy === "ai-score" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
-                        给最终稿打分
+                        预测前临时评分
                       </Button>
                       <Button
                         variant="outline"
@@ -2246,12 +2193,11 @@ export function ContentLab({ targetForm = "douyin_speech", surface = "full" }: {
               <PredictionRecordList
                 predictions={publishedPredictionRecords}
                 onOpen={openPredictionRecord}
-                onDelete={deletePredictionRecord}
-                deletingPath={busy.startsWith("prediction-delete:") ? busy.slice("prediction-delete:".length) : ""}
                 emptyText="还没有保存过发布前预测。"
               />
             </CardContent>
           </Card>
+          </div>
         </TabsContent>
 
         {showCandidatesTab ? (
@@ -2567,6 +2513,13 @@ export function ContentLab({ targetForm = "douyin_speech", surface = "full" }: {
         ) : null}
 
         <TabsContent value="retro">
+          <PublishRetroWorkspace
+            targetForm={targetForm}
+            llmProfiles={llmProfiles}
+            defaultLlmProfileId={defaultLlmProfileId}
+          />
+
+          <div className="border-t pt-5">
           <Card>
             <CardHeader>
               <CardTitle>复盘记录</CardTitle>
@@ -2576,82 +2529,42 @@ export function ContentLab({ targetForm = "douyin_speech", surface = "full" }: {
               <PredictionRecordList
                 predictions={retroRecords}
                 onOpen={openPredictionRecord}
-                onDelete={deletePredictionRecord}
-                deletingPath={busy.startsWith("prediction-delete:") ? busy.slice("prediction-delete:".length) : ""}
                 emptyText="还没有复盘记录。"
               />
             </CardContent>
           </Card>
 
-          <Card>
+          {retroRecords.length ? <Card>
             <CardHeader>
-              <CardTitle>{selectedRetro?.reconstructed ? "历史复盘样本" : "发布后复盘"}</CardTitle>
-              <CardDescription>
-                {selectedRetro?.reconstructed ? "历史样本快照已自动保存；这里不用再填表。" : "只记录发布后的真实表现，不会改动发布前预测。"}
-              </CardDescription>
+              <CardTitle>旧 Markdown 兼容记录</CardTitle>
+              <CardDescription>历史记录只读展示，不再接受补写、覆盖或删除；新的复盘统一使用上方生命周期。</CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
-              {predictionRecords.length ? (
-                <label className="grid gap-1 text-sm">
-                  <span className="font-medium">发布前预测</span>
-                  <select value={retroPrediction} onChange={(event) => setRetroPrediction(event.target.value)} className="h-10 rounded-md border bg-background px-3 text-sm">
-                    {predictionRecords.map((prediction) => (
-                      <option key={prediction.path} value={prediction.path}>
-                        {prediction.reconstructed ? "[历史] " : ""}
-                        {prediction.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              ) : null}
-
-              {selectedRetro?.reconstructed ? (
+              <label className="grid gap-1 text-sm">
+                <span className="font-medium">历史记录</span>
+                <select value={retroPrediction} onChange={(event) => setRetroPrediction(event.target.value)} className="h-10 rounded-md border bg-background px-3 text-sm">
+                  {retroRecords.map((prediction) => (
+                    <option key={prediction.path} value={prediction.path}>{prediction.reconstructed ? "[reconstructed] " : ""}{prediction.name}</option>
+                  ))}
+                </select>
+              </label>
+              {selectedRetro ? (
                 <div className="rounded-md border bg-muted/20 p-4 text-sm">
                   <div className="flex flex-wrap items-center gap-2">
-                    <Badge variant="secondary">已自动复盘</Badge>
-                    <Badge variant="outline">不计入发布前预测样本</Badge>
+                    <Badge variant="secondary">只读</Badge>
+                    {selectedRetro.reconstructed ? <Badge variant="outline">reconstructed · 不计 calibration</Badge> : <Badge variant="outline">历史已复盘</Badge>}
+                    {selectedRetro.bucket ? <Badge variant="outline">档位 {selectedRetro.bucket}</Badge> : null}
                   </div>
                   <div className="mt-3 font-medium">{selectedRetro.title}</div>
                   <div className="mt-2 break-all font-mono text-xs text-muted-foreground">{selectedRetro.path}</div>
-                  <div className="mt-3 text-muted-foreground">
-                    这类样本是在发布后导入的，系统已经把当时抓到的核心指标、来源和画像写入文件。它适合做历史参照，不需要再填写复盘表。
-                  </div>
+                  <div className="mt-2 text-xs text-muted-foreground">更新时间 {formatDate(selectedRetro.updated_at)}</div>
                 </div>
-              ) : predictionRecords.length ? (
-                <>
-                  <div className="grid gap-3 xl:grid-cols-[1fr_320px]">
-                    <div className="rounded-md border bg-muted/20 p-3 text-sm text-muted-foreground">
-                      只有发布前保存过预测的内容才需要手动补充这些字段。已发布历史样本请直接从采集页导入。
-                    </div>
-                    <label className="grid gap-1 text-sm">
-                      <span className="font-medium">发布链接</span>
-                      <Input value={publishUrl} onChange={(event) => setPublishUrl(event.target.value)} placeholder="https://..." />
-                    </label>
-                  </div>
-                  <div className="grid gap-3 md:grid-cols-5">
-                    {activeProfile.retro_fields.map((field) => (
-                      <label key={field.id} className="grid gap-1 text-sm">
-                        <span className="font-medium">{field.label}</span>
-                        <Input value={retroActual[field.id] || ""} onChange={(event) => setRetroActual((current) => ({ ...current, [field.id]: event.target.value }))} />
-                      </label>
-                    ))}
-                  </div>
-                  <div className="grid gap-3 xl:grid-cols-2">
-                    <Textarea value={topComments} onChange={(event) => setTopComments(event.target.value)} placeholder="Top 评论 / 观众接收点" className="min-h-[130px]" />
-                    <Textarea value={verified} onChange={(event) => setVerified(event.target.value)} placeholder="哪些预测被验证" className="min-h-[130px]" />
-                    <Textarea value={disproved} onChange={(event) => setDisproved(event.target.value)} placeholder="哪些预测被推翻" className="min-h-[130px]" />
-                    <Textarea value={newObservations} onChange={(event) => setNewObservations(event.target.value)} placeholder="需要进入评分标准的新观察" className="min-h-[130px]" />
-                  </div>
-                  <Button onClick={saveRetro} disabled={busy === "retro"} className="gap-2">
-                    {busy === "retro" ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}
-                    保存复盘结果
-                  </Button>
-                </>
               ) : (
-                <div className="rounded-md border border-dashed bg-muted/20 p-8 text-center text-sm text-muted-foreground">还没有可复盘文件。</div>
+                <div className="rounded-md border border-dashed bg-muted/20 p-6 text-center text-sm text-muted-foreground">选择一条历史记录查看只读索引。</div>
               )}
             </CardContent>
-          </Card>
+          </Card> : null}
+          </div>
         </TabsContent>
 
       </Tabs>
@@ -2733,14 +2646,10 @@ function ActionLine({ text, tone }: { text: string; tone: "ok" | "warn" | "plain
 function PredictionRecordList({
   predictions,
   onOpen,
-  onDelete,
-  deletingPath,
   emptyText,
 }: {
   predictions: Prediction[]
   onOpen: (prediction: Prediction) => void
-  onDelete?: (prediction: Prediction) => void
-  deletingPath?: string
   emptyText: string
 }) {
   if (!predictions.length) {
@@ -2749,8 +2658,10 @@ function PredictionRecordList({
   return (
     <div className="grid gap-3">
       {predictions.map((prediction) => {
-        const status = prediction.reconstructed ? "历史复盘" : prediction.has_retro ? "已复盘" : "待复盘"
-        const detail = prediction.reconstructed
+        const status = prediction.formal ? `正式预测 v${prediction.version_number || 1}` : prediction.reconstructed ? "历史复盘" : prediction.has_retro ? "已复盘" : "待复盘"
+        const detail = prediction.formal
+          ? "已绑定 ScoreRun 的不可变正式承诺；发布与复盘将在后续阶段追加"
+          : prediction.reconstructed
           ? "已导入的已发布历史样本，不计入发布前预测准确率"
           : prediction.has_retro
             ? "发布前预测已经完成发布后复盘"
@@ -2760,7 +2671,7 @@ function PredictionRecordList({
             <div className="flex flex-col gap-3 xl:flex-row xl:items-start xl:justify-between">
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
-                  <Badge variant={prediction.reconstructed ? "secondary" : prediction.has_retro ? "outline" : "default"}>{status}</Badge>
+                  <Badge variant={prediction.reconstructed ? "secondary" : prediction.formal ? "default" : prediction.has_retro ? "outline" : "default"}>{status}</Badge>
                   {prediction.bucket ? <Badge variant="outline">档位 {prediction.bucket}</Badge> : null}
                   {prediction.composite !== null && prediction.composite !== undefined ? <Badge variant="outline">综合分 {prediction.composite}</Badge> : null}
                   <span className="text-xs text-muted-foreground">{formatDate(prediction.updated_at)}</span>
@@ -2770,20 +2681,8 @@ function PredictionRecordList({
               </div>
               <div className="flex gap-2">
                 <Button variant="outline" size="sm" onClick={() => onOpen(prediction)}>
-                  {prediction.reconstructed ? "查看样本" : prediction.has_retro ? "查看复盘" : "去复盘"}
+                  {prediction.formal ? "查看正式预测" : prediction.reconstructed ? "查看样本" : prediction.has_retro ? "查看复盘" : "去复盘"}
                 </Button>
-                {onDelete ? (
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => onDelete(prediction)}
-                    disabled={deletingPath === prediction.path}
-                    className="gap-2"
-                  >
-                    {deletingPath === prediction.path ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Trash2 className="h-3.5 w-3.5" />}
-                    删除
-                  </Button>
-                ) : null}
               </div>
             </div>
           </div>

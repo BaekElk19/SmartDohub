@@ -39,7 +39,7 @@ class WechatInlineRuntimeTests(unittest.TestCase):
                 return CollectionResult(
                     "wechat",
                     Account("wechat", account_id, "Fixture Account"),
-                    [SourceItem("wechat", "fixture-article", account_id, title="Fixture", source_url="https://mp.weixin.qq.com/s/fixture")],
+                    [SourceItem("wechat", "fixture-article", account_id, title="Fixture", source_url="https://mp.weixin.qq.com/s/fixture", availability="deleted")],
                     "2026-01-02T03:04:05+00:00",
                     "fixture-raw.json",
                     "fixture",
@@ -59,6 +59,7 @@ class WechatInlineRuntimeTests(unittest.TestCase):
         self.assertEqual(62, payload["total"])
         self.assertEqual(20, payload["begin"])
         self.assertEqual("AI", payload["keyword"])
+        self.assertEqual("deleted", payload["articles"][0]["availability"])
 
     def test_backend_metrics_uses_inline_credentials(self):
         with patch.object(
@@ -131,6 +132,39 @@ class WechatInlineRuntimeTests(unittest.TestCase):
         self.assertEqual("searchbiz", result["account"]["identity_source"])
         self.assertEqual("fixture-account-999db177c23e-072c450d7ae5", result["account"]["identity_validated_fakeid"])
         api_call.assert_awaited_once()
+
+    def test_collection_persists_article_viewability(self):
+        fakeid = "fixture-account-090f1fa678fc"
+        payload = {
+            "articles": [
+                {
+                    "aid": "2247483945_1",
+                    "title": "Unavailable article",
+                    "link": "https://mp.weixin.qq.com/s/unavailable",
+                    "availability": "deleted",
+                }
+            ],
+            "total": 1,
+            "next_begin": 1,
+        }
+        with tempfile.TemporaryDirectory() as temp, patch.dict(
+            service.safe_wechat_account_dir.__globals__,
+            {"DATA_ROOT": Path(temp)},
+        ), patch.object(
+            service.collector_runtime,
+            "wechat_credentials",
+            return_value={"fakeid": fakeid, "nickname": "Owned Account"},
+        ), patch.object(
+            service.collector_runtime,
+            "wechat_api_call",
+            return_value=payload,
+        ):
+            result = asyncio.run(service.collect_wechat_articles({"fakeid": fakeid, "count": 20}))
+            account_dir = service.safe_wechat_account_dir(fakeid)
+            stored = json.loads((account_dir / "articles_index.json").read_text(encoding="utf-8"))
+
+        self.assertEqual("deleted", result["articles"][0]["availability"])
+        self.assertEqual("deleted", stored[0]["availability"])
 
     def test_wechat_retro_uses_inline_credentials(self):
         with patch.object(

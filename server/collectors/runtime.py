@@ -178,6 +178,7 @@ async def wechat_api_call(
                     "update_time": item.published_at,
                     "publish_time": item.published_at,
                     "metrics": item.metrics,
+                    "availability": item.availability,
                 }
                 for item in result.items
             ],

@@ -1,5 +1,17 @@
 # Changelog
 
+## 2.0.0-rc.4 - 2026-07-31
+
+- Added trusted blind scoring, explicit score history and immutable pre-publish predictions.
+- Added formal publish, performance snapshot and retro workflows for Douyin and WeChat.
+- Added gated rubric evolution with full blind rescore, fixed rank validation,
+  independent cross-model audit and atomic activation.
+- Reworked the WeChat collection workspace to match the Douyin workflow:
+  two-column collection/library entry, foldable diagnostics, full-width account
+  list, article list and article detail views.
+- Kept runtime user data, credentials and browser profiles outside the public
+  source package.
+
 ## 2.0.0-rc.1 - 2026-07-26
 
 - Replaced the Douyin vendor runtime and WeChat localhost sidecar with tracked,

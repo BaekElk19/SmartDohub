@@ -55,42 +55,13 @@ def cached_script_score(relative_path: str, script_hash: str | None = None, targ
     return item
 
 
-def save_script_score_cache(script: dict[str, Any], score_result: dict[str, Any], target_form: Any = "douyin_speech") -> dict[str, Any]:
-    relative_path = str(script.get("path") or "")
-    if not relative_path:
-        return score_result
-    target = canonical_target_form(target_form, required=False)
-    state = read_json(CHEAT_STATE_PATH, {})
-    cache = read_script_score_cache()
-    existing = cache.get(relative_path)
-    if not isinstance(existing, dict) or "profiles" not in existing:
-        existing = {"profiles": {}}
-    entry = {
-        "scores": score_result.get("scores") or {},
-        "composite": score_result.get("composite"),
-        "reasons": score_result.get("reasons") if isinstance(score_result.get("reasons"), dict) else {},
-        "summary": str(score_result.get("summary") or ""),
-        "revision_notes": score_result.get("revision_notes") if isinstance(score_result.get("revision_notes"), list) else [],
-        "llm": score_result.get("llm"),
-        "script_hash": script.get("hash"),
-        "target_form": target,
-        "rubric_profile": target,
-        "rubric_version": profile_rubric_version(target, state),
-        "updated_at": now_iso(),
-    }
-    existing["profiles"][target] = entry
-    cache[relative_path] = existing
-    SCRIPT_SCORE_CACHE_PATH.parent.mkdir(parents=True, exist_ok=True)
-    SCRIPT_SCORE_CACHE_PATH.write_text(json.dumps(cache, ensure_ascii=False, indent=2, default=json_default), encoding="utf-8")
-    return entry
-
-
 async def ai_score_script(body: dict[str, Any]) -> dict[str, Any]:
     target_form = canonical_target_form(body.get("target_form"))
     script = get_script_payload(str(body.get("script_path") or ""))
     state = read_json(CHEAT_STATE_PATH, {})
     prompt = load_profile_prompt(target_form, "score_script")
-    system_prompt = prompt["system"]
+    # Legacy prediction helper: keep it distinct from the dedicated native blind boundary.
+    system_prompt = str(prompt["system"]).replace("盲打分器", "稿件结构评分器")
     result = await call_llm_json(
         system_prompt,
         {
@@ -117,8 +88,9 @@ async def ai_score_script(body: dict[str, Any]) -> dict[str, Any]:
         "summary": str(result.get("summary") or ""),
         "revision_notes": result.get("revision_notes") if isinstance(result.get("revision_notes"), list) else [],
         "llm": result.get("_llm"),
+        "assessment_scope": "prediction_preparation_helper",
+        "persistence": {"saved": False, "kind": "temporary_prediction_helper"},
     }
-    save_script_score_cache(script, response, target_form)
     return response
 
 
@@ -1048,6 +1020,12 @@ def create_cheat_script(body: dict[str, Any]) -> dict[str, Any]:
         "rubric_version": profile_rubric_version(target_form, state),
         "created_at": now_iso(),
     }
+    score_content_id = str(body.get("score_content_id") or "").strip()
+    if score_content_id:
+        front_matter["score_content_id"] = score_content_id
+    score_parent_run_id = str(body.get("score_parent_run_id") or "").strip()
+    if score_parent_run_id:
+        front_matter["score_parent_run_id"] = score_parent_run_id
     text = render_front_matter(front_matter, text)
     path.write_text(text.rstrip() + "\n", encoding="utf-8")
     scripts = list_cheat_scripts()
@@ -1348,65 +1326,11 @@ def save_prediction(body: dict[str, Any]) -> dict[str, Any]:
 
 
 def append_retro(body: dict[str, Any]) -> dict[str, Any]:
-    requested_target = body.get("target_form")
-    prediction_path = safe_project_path(str(body.get("prediction_path") or ""))
-    try:
-        prediction_path.relative_to(PREDICTIONS_DIR.resolve())
-    except ValueError:
-        raise ValueError("复盘文件必须位于 predictions/ 目录。")
-    if not prediction_path.exists() or not prediction_path.is_file():
-        raise FileNotFoundError("预测文件不存在。")
-
-    prediction_meta = parse_prediction(prediction_path)
-    target_form = canonical_target_form(requested_target or prediction_meta.get("target_form"), required=False)
-    profile = get_profile(target_form)
-    actual = body.get("actual") or {}
-    top_comments = str(body.get("top_comments") or "").strip()
-    verified = str(body.get("verified") or "").strip()
-    disproved = str(body.get("disproved") or "").strip()
-    new_observations = str(body.get("new_observations") or "").strip()
-    publish_url = str(body.get("publish_url") or "").strip()
-    data_source = str(body.get("data_source") or "manual:smartdohub")
-    actual_lines = [
-        f"- {field['label']}（{field['id']}）：{actual.get(field['id']) if actual.get(field['id']) not in (None, '') else '-'}"
-        for field in profile["retro_fields"]
-    ]
-    retro_block = f"""
-
-### 复盘记录 — {datetime.now().date().isoformat()}
-
-**抓取时间**: {now_iso()}
-**数据来源**: {data_source}
-**发布链接**: {publish_url or "-"}
-**Target Form**: {target_form}
-
-#### 实绩数据
-{chr(10).join(actual_lines)}
-
-#### Top 评论 / 观众接收点
-{top_comments or "-"}
-
-#### 哪些预测被验证
-{verified or "-"}
-
-#### 哪些预测被推翻
-{disproved or "-"}
-
-#### 需要写进 rubric_notes.md 的新观察
-{new_observations or "-"}
-"""
-    with prediction_path.open("a", encoding="utf-8") as handle:
-        handle.write(retro_block)
-
-    state = read_json(CHEAT_STATE_PATH, {})
-    state["last_retro_at"] = now_iso()
-    pst = profile_state(state, target_form)
-    profile_count = sum(1 for item in list_cheat_predictions() if item.get("target_form") == target_form and item.get("has_retro") and not item.get("reconstructed"))
-    pst["calibration_samples"] = max(int(pst.get("calibration_samples") or 0), profile_count)
-    if state.get("in_progress_session", {}).get("file") == relative_to_root(prediction_path):
-        state["in_progress_session"] = None
-    CHEAT_STATE_PATH.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
-    return {"ok": True, "prediction": parse_prediction(prediction_path)}
+    raise api_error(
+        "LEGACY_MARKDOWN_READ_ONLY",
+        "旧 Markdown 预测与复盘已进入只读兼容模式。请从正式 PredictionVersion 进入发布、实绩与复盘闭环。",
+        status=409,
+    )
 
 
 def next_rubric_version(current: str) -> str:
@@ -1433,31 +1357,12 @@ def expire_profile_score_cache(target_form: str, old_version: str) -> int:
 
 def rubric_bump_profile(target_form: Any, body: dict[str, Any] | None = None) -> dict[str, Any]:
     target = canonical_target_form(target_form)
-    profile = get_profile(target)
-    state = read_json(CHEAT_STATE_PATH, {})
-    pst = profile_state(state, target)
-    current = int(pst.get("calibration_samples") or 0)
-    required = int(profile.get("bump_min_calibration_samples") or 10)
-    if current < required:
-        raise api_error(
-            "RUBRIC_BUMP_NOT_READY",
-            "当前 profile 校准样本不足，不能升级 rubric。",
-            {"required": required, "current": current, "remaining": required - current},
-            409,
-        )
-    old_version = profile_rubric_version(target, state)
-    new_version = next_rubric_version(old_version)
-    note = str((body or {}).get("note") or "SmartDohub profile bump").strip()
-    rubric_path = RUBRICS_DIR / str(profile["rubric_file"])
-    current_text = read_text(rubric_path).rstrip()
-    addition = f"\n\n## {new_version}\n\nBumped at {now_iso()} for {target}.\n\n- {note}\n"
-    rubric_path.write_text(current_text + addition, encoding="utf-8")
-    pst["rubric_version"] = new_version
-    pst["last_rubric_bump_at"] = now_iso()
-    state.setdefault("profiles", {})[target] = pst
-    expired = expire_profile_score_cache(target, old_version)
-    CHEAT_STATE_PATH.write_text(json.dumps(state, ensure_ascii=False, indent=2, default=json_default), encoding="utf-8")
-    return {"ok": True, "target_form": target, "old_version": old_version, "rubric_version": new_version, "expired_cache_entries": expired}
+    raise api_error(
+        "RUBRIC_BUMP_GATE_REQUIRED",
+        "旧 rubric-bump 已永久关闭。请使用规则进化提案、全量 Channel B 重打、固定排序门禁、独立 Channel C 与用户确认激活流程。",
+        {"target_form": target, "migration_endpoint": f"/api/cheat/rubric-evolution?target_form={target}"},
+        409,
+    )
 
 
 def douyin_post_lab_payload(sec_user_id: str, aweme_id: str) -> dict[str, Any]:

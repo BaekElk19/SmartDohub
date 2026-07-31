@@ -101,6 +101,18 @@ def normalize_wechat_article(item: dict[str, Any]) -> dict[str, Any]:
     title = str(item.get("title") or item.get("appmsg_title") or "未命名文章").strip()
     article_id = hashlib.sha256((url or title).encode("utf-8")).hexdigest()[:16]
     publish_time = item.get("publish_time") or item.get("update_time") or item.get("create_time")
+    availability = str(item.get("availability") or "unknown").strip().lower()
+    if availability not in {
+        "available",
+        "unknown",
+        "privacy_restricted",
+        "deleted",
+        "violated",
+        "verification_required",
+        "parse_failed",
+        "network_failed",
+    }:
+        availability = "unknown"
     return {
         "article_id": article_id,
         "title": title,
@@ -111,6 +123,7 @@ def normalize_wechat_article(item: dict[str, Any]) -> dict[str, Any]:
         "publish_time": publish_time,
         "item_show_type": item.get("item_show_type"),
         "copyright_stat": item.get("copyright_stat"),
+        "availability": availability,
         "content_fetched": False,
         "content_path": None,
         "plain_content_path": None,
@@ -163,6 +176,8 @@ def merge_wechat_articles(existing: list[dict[str, Any]], incoming: list[dict[st
         canonical_id = existing_id or incoming_id
         old = by_id.get(canonical_id) or {}
         merged = {**old, **article, "article_id": canonical_id}
+        if article.get("availability") in {None, "", "unknown"} and old.get("availability"):
+            merged["availability"] = old.get("availability")
         if isinstance(old.get("raw"), dict) and isinstance(article.get("raw"), dict):
             merged["raw"] = {**old["raw"], **article["raw"]}
         if old.get("content_fetched"):
@@ -419,7 +434,9 @@ def start_wechat_content_job(body: dict[str, Any]) -> dict[str, Any]:
         requested = [
             str(item.get("article_id"))
             for item in read_json(account_dir / "articles_index.json", [])
-            if item.get("article_id") and not item.get("content_fetched")
+            if item.get("article_id")
+            and not item.get("content_fetched")
+            and item.get("availability") not in {"deleted", "violated", "privacy_restricted"}
         ]
     return wechat_job_manager().start_content(fakeid, requested)
 
@@ -665,6 +682,7 @@ def normalize_wechat_metric_article(metric: dict[str, Any]) -> dict[str, Any]:
         "publish_time": metric.get("publish_date") or metric.get("ref_date") or "",
         "item_show_type": metric.get("item_show_type"),
         "copyright_stat": None,
+        "availability": "unknown",
         "content_fetched": False,
         "content_path": None,
         "plain_content_path": None,
@@ -996,11 +1014,24 @@ async def fetch_wechat_article_content(fakeid: str, article_id: str) -> dict[str
                 f"这篇后台表现记录尚未关联原文链接；已检查最近 {scanned_count} 篇发布记录"
                 f"（公众号共 {total_count} 篇），仍未找到对应文章。"
             )
-    payload = await collector_runtime.wechat_api_call(
-        "POST",
-        "/api/article",
-        json_body={"url": url, "account_id": fakeid},
-    )
+    try:
+        payload = await collector_runtime.wechat_api_call(
+            "POST",
+            "/api/article",
+            json_body={"url": url, "account_id": fakeid},
+        )
+    except CollectorError as exc:
+        availability = str((exc.detail or {}).get("availability") or "")
+        if availability in {"privacy_restricted", "deleted", "violated"}:
+            for item in articles:
+                if str(item.get("article_id")) == article_id:
+                    item["availability"] = availability
+                    item["availability_checked_at"] = now_iso()
+                    break
+            account_meta = read_json(account_dir / "account_metadata.json", {"fakeid": fakeid})
+            account_meta["updated_at"] = now_iso()
+            write_wechat_account_files(account_dir, account_meta, articles, read_json(account_dir / "run_state.json", {}))
+        raise
     data = unwrap_wechat_data(payload)
     detail = data if isinstance(data, dict) else {"raw": data}
     title = str(detail.get("title") or article.get("title") or "未命名文章")
@@ -1032,6 +1063,8 @@ async def fetch_wechat_article_content(fakeid: str, article_id: str) -> dict[str
                 "title": title,
                 "author": detail.get("author") or item.get("author") or "",
                 "publish_time": detail.get("publish_time") or item.get("publish_time"),
+                "availability": detail.get("availability") or "available",
+                "availability_checked_at": now_iso(),
                 "content_fetched": True,
                 "content_path": str((article_dir / "article.json").relative_to(account_dir)),
                 "plain_content_path": str((article_dir / "article.md").relative_to(account_dir)),
