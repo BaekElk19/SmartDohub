@@ -40,7 +40,7 @@ import time
 import urllib
 from pathlib import Path
 from typing import Union
-from urllib.parse import urlencode, quote
+from urllib.parse import parse_qs, quote, unquote, urlencode, urlsplit
 
 # import execjs
 import httpx
@@ -314,8 +314,23 @@ class BogusManager:
 
 class SecUserIdFetcher:
     # 预编译正则表达式
-    _DOUYIN_URL_PATTERN = re.compile(r"user/([^/?]*)")
-    _REDIRECT_URL_PATTERN = re.compile(r"sec_uid=([^&]*)")
+    _DOUYIN_URL_PATTERN = re.compile(r"/user/([^/?#]+)", re.IGNORECASE)
+    _TRAILING_URL_PUNCTUATION = " \t\r\n.,!?;:，。！？；：、)]}>\"'"
+
+    @classmethod
+    def _extract_sec_user_id_from_url(cls, url: str) -> str | None:
+        """Extract a sec_user_id from either a query parameter or user path."""
+        parsed = urlsplit(url)
+        for value in parse_qs(parsed.query).get("sec_uid", []):
+            candidate = unquote(value).strip().rstrip(cls._TRAILING_URL_PUNCTUATION)
+            if candidate:
+                return candidate
+
+        match = cls._DOUYIN_URL_PATTERN.search(parsed.path)
+        if match:
+            candidate = unquote(match.group(1)).strip().rstrip(cls._TRAILING_URL_PUNCTUATION)
+            return candidate or None
+        return None
 
     @classmethod
     async def get_sec_user_id(cls, url: str) -> str:
@@ -340,11 +355,9 @@ class SecUserIdFetcher:
                 APINotFoundError("输入的URL不合法。类名：{0}".format(cls.__name__))
             )
 
-        pattern = (
-            cls._REDIRECT_URL_PATTERN
-            if "v.douyin.com" in url
-            else cls._DOUYIN_URL_PATTERN
-        )
+        direct_sec_user_id = cls._extract_sec_user_id_from_url(url)
+        if direct_sec_user_id:
+            return direct_sec_user_id
 
         try:
             transport = httpx.AsyncHTTPTransport(retries=5)
@@ -354,9 +367,9 @@ class SecUserIdFetcher:
                 response = await client.get(url, follow_redirects=True)
                 # 444一般为Nginx拦截，不返回状态 (444 is generally intercepted by Nginx and does not return status)
                 if response.status_code in {200, 444}:
-                    match = pattern.search(str(response.url))
-                    if match:
-                        return match.group(1)
+                    sec_user_id = cls._extract_sec_user_id_from_url(str(response.url))
+                    if sec_user_id:
+                        return sec_user_id
                     else:
                         raise APIResponseError(
                             "未在响应的地址中找到sec_user_id，检查链接是否为用户主页类名：{0}"

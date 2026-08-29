@@ -14,12 +14,14 @@ from ..contracts import (
     AuthStatus,
     Capability,
     CollectionResult,
+    CollectorError,
     CollectorHealth,
     MetricsResult,
     SourceItem,
     UnsupportedCapabilityError,
 )
 from ..storage import CollectorStorage, default_storage, utc_now
+from .upstream.crawlers.utils.api_exceptions import APIError
 
 
 INLINE_DOUYIN_VERSION = "inline-1"
@@ -130,6 +132,18 @@ class DouyinCollector:
         return author_dir
 
     async def collect_legacy_payload(self, raw_input: str, limit: int = 30, page_size: int = 20, max_pages: int = 2) -> dict[str, Any]:
+        try:
+            return await self._collect_legacy_payload(raw_input, limit, page_size, max_pages)
+        except APIError as exc:
+            message = str(exc).strip() or exc.__class__.__name__
+            raise CollectorError(
+                f"抖音采集失败：{message}",
+                channel=self.channel,
+                capability=Capability.COLLECT_ACCOUNT,
+                detail={"upstream_error": exc.__class__.__name__},
+            ) from exc
+
+    async def _collect_legacy_payload(self, raw_input: str, limit: int = 30, page_size: int = 20, max_pages: int = 2) -> dict[str, Any]:
         raw_input = str(raw_input or "").strip()
         if not raw_input:
             raise ValueError("请输入抖音名片分享链接、短链，或用户主页 URL。")

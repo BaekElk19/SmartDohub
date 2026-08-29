@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.0.5 - 2026-08-01
+
+- Made `package.json` the single source for the application version and added a consistency check for `package-lock.json`.
+- Displayed the current application version in the SmartDohub sidebar brand area.
+- Synchronized current release documentation and issue reporting examples to `2.0.5`.
+- Kept real-platform L5 acceptance as a required validation step for account owners.
+
 ## 2.0.0-rc.4 - 2026-07-31
 
 - Added trusted blind scoring, explicit score history and immutable pre-publish predictions.

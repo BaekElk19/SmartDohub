@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react"
+import packageJson from "../package.json"
 import {
   BarChart3,
   Columns2,
@@ -214,7 +215,10 @@ export default function App() {
             </div>
             <div className="min-w-0">
               <div className="font-semibold tracking-tight">SmartDohub</div>
-              <div className="mt-0.5 truncate text-xs text-muted-foreground">Creator OS</div>
+              <div className="mt-0.5 flex items-center gap-2 text-xs text-muted-foreground">
+                <span>Creator OS</span>
+                <span aria-label={`版本 ${packageJson.version}`} className="font-mono">v{packageJson.version}</span>
+              </div>
             </div>
           </div>
         </div>

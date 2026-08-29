@@ -26,3 +26,6 @@ scripts/*
 # editors / OS
 .DS_Store
 Thumbs.db
+
+# AI assistant tooling
+.serena/

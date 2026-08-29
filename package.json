@@ -1,9 +1,10 @@
 {
   "name": "smart-dohub",
-  "version": "2.0.0-rc.4",
+  "version": "2.0.5",
   "private": true,
   "type": "module",
   "scripts": {
+    "version:check": "node tools/verify-version.mjs",
     "dev": "vite --host 127.0.0.1 --port 5173",
     "build": "tsc && vite build",
     "preview": "vite preview --host 127.0.0.1 --port 4173"

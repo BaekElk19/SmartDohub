@@ -107,9 +107,9 @@ Follow platform terms, copyright requirements, and applicable law. Never commit 
 
 ## Project Status
 
-The current version is **2.0.0-rc.4**. Credential-free L0-L4 gates have passed: compilation, deterministic offline tests, production frontend build, fixture HTTP contracts, package audit, and isolated cold start.
+The current version is **2.0.5**. Credential-free L0-L4 gates have passed: compilation, deterministic offline tests, production frontend build, fixture HTTP contracts, package audit, and isolated cold start.
 
-Before the formal `2.0.0` release, account owners must complete L5 checks covering WeChat login and article/metrics flows, Douyin Cookie and collection flows, plus expired credentials, CAPTCHA, and platform verification recovery. See the [L5 acceptance notes](docs/WECHAT_INLINE_L5_ACCEPTANCE.md).
+Account owners must still complete L5 checks covering WeChat login and article/metrics flows, Douyin Cookie and collection flows, plus expired credentials, CAPTCHA, and platform verification recovery. See the [L5 acceptance notes](docs/WECHAT_INLINE_L5_ACCEPTANCE.md).
 
 ## Architecture and Deep Dives
 

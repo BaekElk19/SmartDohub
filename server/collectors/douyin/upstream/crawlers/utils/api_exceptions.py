@@ -36,7 +36,8 @@
 class APIError(Exception):
     """基本API异常类，其他API异常都会继承这个类"""
 
-    def __init__(self, status_code=None):
+    def __init__(self, message="", status_code=None):
+        super().__init__(message)
         self.status_code = status_code
         print(
             "程序出现异常，请检查错误信息。"
